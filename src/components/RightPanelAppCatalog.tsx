@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PopularApp } from '@/data/popularApps'
 import {
+  cameraUrl,
   detectLauncherOS,
-  resolveLauncherDestination,
+  resolveAppLaunchUrl,
+  toEffectiveOS,
 } from '@/utils/launcherPlatform'
-import type { LauncherOS } from '@/utils/launcherPlatform'
+import type {
+  EffectiveOS,
+  LauncherOS,
+  LaunchDestination,
+} from '@/utils/launcherPlatform'
 import { GuideButton } from './RightPanelGuideButton'
 import {
   LauncherAppBadge,
@@ -264,6 +270,36 @@ function migrateFolders(
   }
 }
 
+function resolveStoredApps(data: Data, effectiveOS: EffectiveOS): Data {
+  const resolve = (app: CatalogApp): CatalogApp => ({
+    ...app,
+    url: resolveAppLaunchUrl(app, effectiveOS),
+  })
+
+  return {
+    ...data,
+    folders: data.folders.map((folder) => ({
+      ...folder,
+      items: folder.items.map(resolve),
+    })),
+    registered: data.registered.map(resolve),
+    ...(data.catalogUpdates
+      ? { catalogUpdates: data.catalogUpdates.map(resolve) }
+      : {}),
+    unfiledItems: data.unfiledItems.map(resolve),
+    ...(data.presetOverrides
+      ? {
+          presetOverrides: Object.fromEntries(
+            Object.entries(data.presetOverrides).map(([key, entry]) => [
+              key,
+              { ...entry, items: entry.items.map(resolve) },
+            ])
+          ),
+        }
+      : {}),
+  }
+}
+
 function shift<T>(items: T[], index: number, offset: number) {
   const next = [...items]
   ;[next[index], next[index + offset]] = [next[index + offset], next[index]]
@@ -443,10 +479,14 @@ export default function RightPanelAppCatalog({
   const usage = useRef<Data['usage']>({})
 
   useEffect(() => {
+    const effectiveOS = toEffectiveOS(detectLauncherOS(navigator))
     try {
       const stored = localStorage.getItem(storageKey)
       if (stored) {
-        const saved = migrateFolders(JSON.parse(stored))
+        const saved = resolveStoredApps(
+          migrateFolders(JSON.parse(stored)),
+          effectiveOS
+        )
         usage.current = saved.usage
         const recent = localStorage.getItem(usageKey)
         if (recent) usage.current = JSON.parse(recent)
@@ -465,7 +505,12 @@ export default function RightPanelAppCatalog({
               icon: '📁',
               items: [],
             }))
-          setData(migrateFolders({ folders, active: folders[0]?.id ?? null }))
+          setData(
+            resolveStoredApps(
+              migrateFolders({ folders, active: folders[0]?.id ?? null }),
+              effectiveOS
+            )
+          )
         }
       }
     } catch {
@@ -477,7 +522,9 @@ export default function RightPanelAppCatalog({
     )
       .then((imports) => {
         if (mounted && imports)
-          setData((current) => ({ ...current, ...imports }))
+          setData((current) =>
+            resolveStoredApps({ ...current, ...imports }, effectiveOS)
+          )
       })
       .catch(() => setStorageError(true))
       .finally(() => {
@@ -933,8 +980,6 @@ export default function RightPanelAppCatalog({
         )
     const platform = os ?? 'PC'
     const launchTarget = destinationFor(app, platform)
-    if (!launchTarget)
-      return t('日本向けの起動リンクがありません', 'No launch link for Japan')
     const { kind } = launchTarget
     const destination = {
       web: t('Webサイト', 'Website'),
@@ -946,37 +991,28 @@ export default function RightPanelAppCatalog({
     return `${operation} · ${platform} / ${destination}`
   }
 
-  const unavailableIds = useMemo(
-    () => new Set(trendSnapshot.unavailable),
-    [trendSnapshot.unavailable]
-  )
-
-  function destinationFor(app: CatalogApp, deviceOS: LauncherOS) {
-    const info = app.platforms ? app : appAvailability(app.url)
-    if (info.webUrl) return { url: info.webUrl, kind: 'web' } as const
-    if (unavailableIds.has(appIdentity(app))) return undefined
-    const url =
-      (deviceOS === 'Android'
-        ? info.androidUrl
-        : deviceOS === 'iOS'
-          ? info.iosUrl
-          : info.pcUrl) ??
-      info.iosUrl ??
-      info.androidUrl ??
-      info.pcUrl
-    if (!url && info.platforms?.length === 0) return
-    if (url === info.iosUrl && url) return { url, kind: 'app-store' } as const
-    return resolveLauncherDestination({ ...app, url: url ?? app.url }, deviceOS)
+  function destinationFor(
+    app: CatalogApp,
+    deviceOS: LauncherOS
+  ): LaunchDestination {
+    const url = resolveAppLaunchUrl(app, toEffectiveOS(deviceOS))
+    if (url === cameraUrl) return { url, kind: 'camera' }
+    const parsed = new URL(url)
+    if (
+      parsed.hostname === 'apps.apple.com' ||
+      parsed.hostname === 'itunes.apple.com'
+    )
+      return { url, kind: 'app-store' }
+    if (parsed.hostname === 'play.google.com')
+      return { url, kind: 'google-play' }
+    return {
+      url,
+      kind: /^(https?):$/.test(parsed.protocol) ? 'web' : 'device',
+    }
   }
 
   function launch(app: CatalogApp) {
     const destination = destinationFor(app, os ?? detectLauncherOS(navigator))
-    if (!destination) {
-      setMessage(
-        t('日本向けの起動リンクがありません。', 'No launch link for Japan.')
-      )
-      return
-    }
     recordUse(app)
     if (destination.kind === 'camera') {
       open('camera')
