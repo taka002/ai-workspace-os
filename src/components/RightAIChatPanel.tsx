@@ -1,0 +1,1323 @@
+'use client';
+
+import RightPanelAppCatalog, { HoldButton } from './RightPanelAppCatalog';
+import type { PanelLanguage } from './rightPanelLocale';
+import type { CatalogApp } from './RightPanelAppCatalog';
+import React, { useState, useEffect, useRef } from 'react';
+import type { AIProvider } from '@/pages/api/sync-ai';
+import { detectLauncherOS } from '@/utils/launcherPlatform';
+import type { LauncherOS } from '@/utils/launcherPlatform';
+import { GuideButton } from './RightPanelGuideButton';
+import { LauncherAppBadge } from './RightPanelIcons';
+
+const loadPopularApps = () => import('@/data/popularApps').then((module) => module.popularApps);
+
+export type ExtendedAIProvider = AIProvider | 'copilot';
+
+export interface SyncMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  photo?: string | null;
+  generatedImage?: string | null;
+  provider?: ExtendedAIProvider;
+  model?: string;
+}
+
+interface AISettings {
+  chatgptKey: string;
+  chatgptModel: string;
+  chatgptCustomModel: string;
+  geminiKey: string;
+  geminiModel: string;
+  perplexityKey: string;
+  perplexityModel: string;
+  claudeKey: string;
+  claudeModel: string;
+  copilotKey: string;
+  copilotModel: string;
+}
+
+const DEFAULT_SETTINGS: AISettings = {
+  chatgptKey: '',
+  chatgptModel: 'gpt-4o',
+  chatgptCustomModel: '',
+  geminiKey: '',
+  geminiModel: 'gemini-2.5-flash',
+  perplexityKey: '',
+  perplexityModel: 'sonar-pro',
+  claudeKey: '',
+  claudeModel: 'claude-sonnet-4-5',
+  copilotKey: '',
+  copilotModel: 'gpt-4o',
+};
+
+const STORAGE_KEY = 'ai_shain_right_panel_settings_v1';
+const LANGUAGE_KEY = 'ai_shain_right_panel_language_v1';
+
+interface LauncherItem {
+  name: string;
+  url: string;
+  icon: string;
+  color: string;
+}
+
+const launcherButtonSize = 'min-h-[42px] px-3.5 py-2';
+
+type LauncherKey =
+  | 'none'
+  | 'popular'
+  | 'folder'
+  | 'unfiled'
+  | 'ai'
+  | 'video'
+  | 'news'
+  | 'books'
+  | 'radio'
+  | 'transit'
+  | 'weather'
+  | 'daily'
+  | 'music'
+  | 'google';
+
+type PresetCategory = 'work' | 'life' | 'care';
+
+interface QuickPreset {
+  label: string;
+  labelEn: string;
+  desc: string;
+  descEn: string;
+  category: PresetCategory;
+  prompt: string;
+}
+
+const QUICK_PRESETS: QuickPreset[] = [
+  {
+    label: '✉️ メール返信作成',
+    labelEn: '✉️ Draft an email reply',
+    desc: '丁寧・角が立たない返信文を即作成',
+    descEn: 'Write a polite, concise reply.',
+    category: 'work',
+    prompt:
+      '【ビジネスメール返信作成】以下の相手からのメッセージに対して、丁寧で角が立たず、結論がすぐ伝わる返信文を2パターン（標準・やわらかめ）作成してください。\n\n相手の文章：\n',
+  },
+  {
+    label: '🙏 お断り・日程調整',
+    labelEn: '🙏 Decline or reschedule',
+    desc: '失礼なく断る・別日程を提案する',
+    descEn: 'Find a considerate way to decline or suggest another time.',
+    category: 'work',
+    prompt:
+      '【丁寧なお断り・日程調整メール】相手の顔を立てつつ、無理なくお断り（または別日程を提案）するビジネスメールを作成してください。\n\n状況・希望：\n',
+  },
+  {
+    label: '📝 議事録・要点整理',
+    labelEn: '📝 Meeting notes and action items',
+    desc: 'メモから決定事項とタスクを抽出',
+    descEn: 'Turn discussion notes into decisions and next steps.',
+    category: 'work',
+    prompt:
+      '【議事録・要点まとめ】以下のメモを「①結論・決定事項」「②次回までのタスク（担当者・期限）」「③確認事項」の3つに分かりやすく整理してください。\n\nメモ内容：\n',
+  },
+  {
+    label: '📊 企画・構成アイデア',
+    labelEn: '📊 Plan an outline',
+    desc: '30秒で伝わる構成案とコピー',
+    descEn: 'Turn an idea into a practical proposal.',
+    category: 'work',
+    prompt:
+      '【企画・構成案】以下のテーマについて、忙しい相手にも30秒で伝わる構成案（結論→理由→具体例）とキャッチコピーを3パターン提案してください。\n\nテーマ：\n',
+  },
+  {
+    label: '🔍 長文要約・3行まとめ',
+    labelEn: '🔍 Summarize in three lines',
+    desc: '長い資料や記事の要点だけを把握',
+    descEn: 'Pull out the main points from a long text.',
+    category: 'work',
+    prompt:
+      '【3行要約＆重要ポイント】以下の文章を「まず結論3行」と「押さえるべきポイント3つ」に短く分かりやすく要約してください。\n\n対象文章：\n',
+  },
+  {
+    label: '💬 上司・顧客への報告文',
+    labelEn: '💬 Draft a status update',
+    desc: 'チャットや日報でそのまま送れる報告',
+    descEn: 'Write a clear update for a manager or client.',
+    category: 'work',
+    prompt:
+      '【簡潔な報告メッセージ】Slack・Teams・チャットでそのまま送れる、簡潔で分かりやすい進捗・トラブル報告文を作成してください。\n\n報告内容：\n',
+  },
+  {
+    label: '🍳 時短献立＆買い物',
+    labelEn: '🍳 Quick meals and shopping',
+    desc: '15〜20分で作れる夕飯と買い出し表',
+    descEn: 'Plan meals and a grocery list.',
+    category: 'life',
+    prompt:
+      '【時短献立＆買い物リスト】平日でも15〜20分で作れる家族向けの夕飯メニュー（主菜・副菜・汁物）と、スーパーの売り場別にまとめた買い物リストを作ってください。\n\n使いたい食材・要望：\n',
+  },
+  {
+    label: '🧊 冷蔵庫の残り物レシピ',
+    labelEn: '🧊 Cook with leftovers',
+    desc: '今ある食材だけで作れるおかず提案',
+    descEn: 'Find recipes for what you have on hand.',
+    category: 'life',
+    prompt:
+      '【冷蔵庫の残り物レシピ】今家にある以下の食材だけで作れる、子どもも食べやすい簡単レシピを3つ（調理時間つき）教えてください。\n\n今ある食材：\n',
+  },
+  {
+    label: '🎒 予定・持ち物リスト',
+    labelEn: '🎒 Schedule and packing list',
+    desc: '学校行事やお出かけの忘れ物防止',
+    descEn: 'Organize what to bring and when to leave.',
+    category: 'life',
+    prompt:
+      '【忘れ物防止チェックリスト】以下の予定・お出かけに向けて「前日までに準備するもの」「当日の持ち物」「当日のタイムスケジュール」を分かりやすくまとめてください。\n\n予定・年齢など：\n',
+  },
+  {
+    label: '🏫 園・学校への連絡帳',
+    labelEn: '🏫 Message a school or daycare',
+    desc: '欠席・遅刻・相談の丁寧な連絡文',
+    descEn: 'Draft a note about attendance or a routine update.',
+    category: 'life',
+    prompt:
+      '【保育園・幼稚園・学校への連絡文】先生に伝わりやすく、丁寧で温かみのある連絡帳・連絡アプリ用の文章を作成してください。\n\n伝えたい内容：\n',
+  },
+  {
+    label: '👧 子どもへの声かけ・説明',
+    labelEn: '👧 Explain something to a child',
+    desc: 'イヤイヤ期や質問への分かりやすい答え',
+    descEn: 'Find simple, reassuring words.',
+    category: 'life',
+    prompt:
+      '【子どもへのやさしい声かけ・説明】子どもが納得しやすく、親もイライラせずに伝えられる声かけ例や分かりやすい説明を3パターン教えてください。\n\n場面・年齢：\n',
+  },
+  {
+    label: '🧹 家事・週末段取り表',
+    labelEn: '🧹 Plan chores and the weekend',
+    desc: '溜まった家事を無理なく片づける順番',
+    descEn: 'Divide tasks into manageable steps.',
+    category: 'life',
+    prompt:
+      '【無理しない家事タイムテーブル】限られた時間で効率よく片づく「優先順位つきの家事段取りリスト」を作ってください。\n\nやりたい家事・使える時間：\n',
+  },
+  {
+    label: '🌿 頭の中のモヤモヤ整理',
+    labelEn: '🌿 Sort through your thoughts',
+    desc: 'やることを仕分けして心を軽くする',
+    descEn: 'Put worries and priorities into words.',
+    category: 'care',
+    prompt:
+      '【気持ちとタスクの整理】今やることが多くて頭がいっぱいです。以下の内容を「今日やること」「明日でいいこと」「手放していいこと」に優しく仕分けしてください。\n\n今の状況：\n',
+  },
+  {
+    label: '☕ 5分リフレッシュ提案',
+    labelEn: '☕ Take a five-minute break',
+    desc: '仕事や育児の合間にできる気分転換',
+    descEn: 'Find a quick way to reset.',
+    category: 'care',
+    prompt:
+      '【すきま時間リフレッシュ】今の気分や疲れ具合に合わせて、家や職場で5分以内にできる心と体のリセット方法を3つ提案してください。\n\n今の疲れ具合：\n',
+  },
+  {
+    label: '✨ 今日の振り返り・褒め日記',
+    labelEn: '✨ Reflect on your day',
+    desc: 'できたことを言語化して自己肯定感UP',
+    descEn: 'Notice what went well and give yourself credit.',
+    category: 'care',
+    prompt:
+      '【今日の振り返りサポート】今日あった小さな出来事から「自分が頑張った点・よかった点」を見つけて、温かい言葉でフィードバックしてください。\n\n今日の出来事：\n',
+  },
+  {
+    label: '🎁 プレゼント・お礼選び',
+    labelEn: '🎁 Choose a gift or thank-you',
+    desc: '予算と相手に合った気の利くギフト案',
+    descEn: 'Find ideas for the person and occasion.',
+    category: 'care',
+    prompt:
+      '【喜ばれるギフト・お礼提案】相手の負担にならずセンスが良いと思われるプレゼント・手土産を、予算内で5つ提案してください。\n\n相手・関係性・予算：\n',
+  },
+  {
+    label: '📅 1週間のゆる計画',
+    labelEn: '📅 Plan your week',
+    desc: '仕事と家庭のバランスを整える週間予定',
+    descEn: 'Make a flexible weekly plan.',
+    category: 'care',
+    prompt:
+      '【1週間のバランス計画】仕事・家事・自分の休息時間が無理なく回るように、1週間の大まかなスケジュール案を作ってください。\n\n今週の予定：\n',
+  },
+  {
+    label: '💭 迷っていることの比較表',
+    labelEn: '💭 Compare your options',
+    desc: '買う・行く・決めるのメリット整理',
+    descEn: 'Lay out the tradeoffs before deciding.',
+    category: 'care',
+    prompt:
+      '【後悔しないための比較整理】以下の選択肢について、それぞれのメリット・デメリット・向いている人を分かりやすく比較して背中を押してください。\n\n迷っていること：\n',
+  },
+];
+
+const EXTERNAL_AI_APPS: LauncherItem[] = [
+  { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '🟢', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'Gemini', url: 'https://gemini.google.com/', icon: '✨', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Perplexity', url: 'https://www.perplexity.ai/', icon: '🔎', color: 'bg-teal-100 text-teal-700' },
+  { name: 'Claude', url: 'https://claude.ai/new', icon: '🟠', color: 'bg-amber-100 text-amber-700' },
+  { name: 'Copilot', url: 'https://copilot.microsoft.com/', icon: '💠', color: 'bg-indigo-100 text-indigo-700' },
+  { name: 'Google AI Studio', url: 'https://aistudio.google.com/', icon: '🤖', color: 'bg-blue-100 text-blue-700' },
+];
+
+const VIDEO_APPS: LauncherItem[] = [
+  { name: 'YouTube', url: 'https://www.youtube.com/', icon: '▶️', color: 'bg-red-100 text-red-600' },
+  { name: 'Netflix', url: 'https://www.netflix.com/', icon: '🎬', color: 'bg-rose-100 text-rose-700' },
+  { name: 'Prime Video', url: 'https://www.amazon.co.jp/gp/video/storefront', icon: '📺', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Disney+', url: 'https://www.disneyplus.com/ja-jp', icon: '🏰', color: 'bg-blue-100 text-blue-700' },
+  { name: 'U-NEXT', url: 'https://video.unext.jp/', icon: '🎞️', color: 'bg-slate-100 text-slate-800' },
+  { name: 'ABEMA', url: 'https://abema.tv/', icon: '📡', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'Hulu', url: 'https://www.hulu.jp/', icon: '🟢', color: 'bg-green-100 text-green-700' },
+  { name: 'TVer', url: 'https://tver.jp/', icon: '📱', color: 'bg-cyan-100 text-cyan-700' },
+];
+
+const NEWS_APPS: LauncherItem[] = [
+  { name: 'Yahoo!ニュース', url: 'https://news.yahoo.co.jp/', icon: '📰', color: 'bg-red-100 text-red-700' },
+  { name: 'NHKニュース', url: 'https://www3.nhk.or.jp/news/', icon: '📺', color: 'bg-blue-100 text-blue-700' },
+  { name: 'Googleニュース', url: 'https://news.google.com/', icon: '🌐', color: 'bg-sky-100 text-sky-700' },
+  { name: 'NewsPicks', url: 'https://newspicks.com/', icon: '💡', color: 'bg-slate-200 text-slate-900' },
+  { name: 'note', url: 'https://note.com/', icon: '📝', color: 'bg-teal-100 text-teal-700' },
+  { name: '日経電子版', url: 'https://www.nikkei.com/', icon: '📊', color: 'bg-indigo-100 text-indigo-700' },
+  { name: '朝日新聞', url: 'https://www.asahi.com/', icon: '🗞️', color: 'bg-slate-100 text-slate-800' },
+];
+
+const BOOK_APPS: LauncherItem[] = [
+  { name: 'Kindle', url: 'https://read.amazon.co.jp/', icon: '📖', color: 'bg-sky-100 text-sky-700' },
+  { name: 'dマガジン', url: 'https://dmagazine.docomo.ne.jp/', icon: '📑', color: 'bg-rose-100 text-rose-600' },
+  { name: '楽天Kobo', url: 'https://books.rakuten.co.jp/e-book/', icon: '📕', color: 'bg-red-100 text-red-700' },
+  { name: 'Googleブックス', url: 'https://books.google.com/', icon: '📚', color: 'bg-blue-100 text-blue-700' },
+  { name: '青空文庫', url: 'https://www.aozora.gr.jp/', icon: '🖋️', color: 'bg-emerald-100 text-emerald-700' },
+  { name: '読書メーター', url: 'https://bookmeter.com/', icon: '📊', color: 'bg-green-100 text-green-700' },
+  { name: 'Audible', url: 'https://www.audible.co.jp/', icon: '🎧', color: 'bg-amber-100 text-amber-800' },
+];
+
+const RADIO_APPS: LauncherItem[] = [
+  { name: 'radiko', url: 'https://radiko.jp/', icon: '📻', color: 'bg-sky-100 text-sky-700' },
+  { name: 'ListenRadio', url: 'https://listenradio.jp/', icon: '🎧', color: 'bg-orange-100 text-orange-700' },
+  { name: 'らじる★らじる', url: 'https://www.nhk.or.jp/radio/', icon: '📡', color: 'bg-blue-100 text-blue-700' },
+  { name: 'Voicy', url: 'https://voicy.jp/', icon: '🎙️', color: 'bg-amber-100 text-amber-700' },
+  { name: 'stand.fm', url: 'https://stand.fm/', icon: '🗣️', color: 'bg-rose-100 text-rose-700' },
+  { name: 'Spotify Podcast', url: 'https://open.spotify.com/', icon: '🟢', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'Apple Podcast', url: 'https://podcasts.apple.com/jp/browse', icon: '🟣', color: 'bg-purple-100 text-purple-700' },
+];
+
+const TRANSIT_APPS: LauncherItem[] = [
+  { name: 'Yahoo!乗換案内', url: 'https://transit.yahoo.co.jp/', icon: '🚆', color: 'bg-red-100 text-red-600' },
+  { name: 'ジョルダン', url: 'https://www.jorudan.co.jp/', icon: '🚃', color: 'bg-orange-100 text-orange-700' },
+  { name: 'Googleマップ', url: 'https://maps.google.com/', icon: '📍', color: 'bg-green-100 text-green-700' },
+  { name: 'NAVITIME', url: 'https://www.navitime.co.jp/', icon: '🗺️', color: 'bg-blue-100 text-blue-700' },
+];
+
+const WEATHER_APPS: LauncherItem[] = [
+  { name: 'tenki.jp', url: 'https://tenki.jp/', icon: '🌤️', color: 'bg-sky-100 text-sky-700' },
+  { name: 'ウェザーニュース', url: 'https://weathernews.jp/', icon: '⛈️', color: 'bg-indigo-100 text-indigo-700' },
+  { name: '気象庁', url: 'https://www.jma.go.jp/jma/', icon: '🏛️', color: 'bg-blue-100 text-blue-800' },
+  { name: 'Yahoo!天気', url: 'https://weather.yahoo.co.jp/', icon: '☀️', color: 'bg-amber-100 text-amber-700' },
+];
+
+const DAILY_APPS: LauncherItem[] = [
+  { name: 'LINE', url: 'https://www.line.me/ja/', icon: '💬', color: 'bg-green-100 text-green-600' },
+  { name: 'Amazon', url: 'https://www.amazon.co.jp/', icon: '📦', color: 'bg-amber-100 text-amber-800' },
+  { name: '楽天市場', url: 'https://www.rakuten.co.jp/', icon: '🛍️', color: 'bg-rose-100 text-rose-700' },
+  { name: 'Yahoo!ショッピング', url: 'https://shopping.yahoo.co.jp/', icon: '🛒', color: 'bg-red-100 text-red-600' },
+  { name: 'メルカリ', url: 'https://jp.mercari.com/', icon: '🏷️', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Notion', url: 'https://www.notion.so/', icon: '📓', color: 'bg-slate-100 text-slate-800' },
+  { name: 'Canva', url: 'https://www.canva.com/', icon: '🎨', color: 'bg-cyan-100 text-cyan-700' },
+];
+
+const MUSIC_SERVICES: LauncherItem[] = [
+  { name: 'YouTube Music', url: 'https://music.youtube.com/', icon: '🎵', color: 'bg-red-100 text-red-600' },
+  { name: 'Spotify', url: 'https://open.spotify.com/', icon: '🎧', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'Apple Music', url: 'https://music.apple.com/', icon: '🍎', color: 'bg-rose-100 text-rose-600' },
+  { name: 'Amazon Music', url: 'https://music.amazon.com/', icon: '🎶', color: 'bg-sky-100 text-sky-700' },
+  { name: 'LINE MUSIC', url: 'https://music.line.me/', icon: '💚', color: 'bg-green-100 text-green-700' },
+  { name: 'SoundCloud', url: 'https://soundcloud.com/', icon: '☁️', color: 'bg-orange-100 text-orange-600' },
+  { name: 'AWA', url: 'https://awa.fm/', icon: '📻', color: 'bg-purple-100 text-purple-700' },
+];
+
+const GOOGLE_APPS: LauncherItem[] = [
+  { name: '全サービス一覧', url: 'https://about.google/intl/ALL_jp/products/', icon: '🌐', color: 'bg-indigo-100 text-indigo-700' },
+  { name: 'アカウント', url: 'https://myaccount.google.com/', icon: '👤', color: 'bg-blue-100 text-blue-700' },
+  { name: '検索', url: 'https://www.google.com/', icon: '🔍', color: 'bg-blue-100 text-blue-600' },
+  { name: 'Gemini', url: 'https://gemini.google.com/', icon: '✨', color: 'bg-purple-100 text-purple-600' },
+  { name: 'マップ', url: 'https://maps.google.com/', icon: '📍', color: 'bg-green-100 text-green-600' },
+  { name: 'Earth', url: 'https://earth.google.com/', icon: '🌍', color: 'bg-cyan-100 text-cyan-700' },
+  { name: '旅行', url: 'https://www.google.com/travel/', icon: '✈️', color: 'bg-sky-100 text-sky-600' },
+  { name: 'YouTube', url: 'https://www.youtube.com/', icon: '▶️', color: 'bg-red-100 text-red-600' },
+  { name: 'YouTube Music', url: 'https://music.youtube.com/', icon: '🎵', color: 'bg-rose-100 text-rose-600' },
+  { name: 'YouTube Studio', url: 'https://studio.youtube.com/', icon: '🎬', color: 'bg-red-100 text-red-700' },
+  { name: 'フォト', url: 'https://photos.google.com/', icon: '🖼️', color: 'bg-yellow-100 text-yellow-600' },
+  { name: '翻訳', url: 'https://translate.google.com/', icon: '🔤', color: 'bg-blue-100 text-blue-600' },
+  { name: 'ニュース', url: 'https://news.google.com/', icon: '📰', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Play', url: 'https://play.google.com/', icon: '🛍️', color: 'bg-teal-100 text-teal-600' },
+  { name: 'ストア', url: 'https://store.google.com/', icon: '🛒', color: 'bg-gray-100 text-gray-700' },
+  { name: 'Google One', url: 'https://one.google.com/', icon: '☁️', color: 'bg-blue-100 text-blue-700' },
+  { name: 'Finance', url: 'https://www.google.com/finance/', icon: '📈', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'ショッピング', url: 'https://shopping.google.com/', icon: '🏷️', color: 'bg-amber-100 text-amber-700' },
+  { name: '保存済み', url: 'https://www.google.com/save', icon: '🔖', color: 'bg-yellow-100 text-yellow-700' },
+  { name: '芸術と文化', url: 'https://artsandculture.google.com/', icon: '🏛️', color: 'bg-amber-100 text-amber-800' },
+  { name: 'Gmail', url: 'https://mail.google.com/', icon: '✉️', color: 'bg-rose-100 text-rose-600' },
+  { name: 'カレンダー', url: 'https://calendar.google.com/', icon: '📅', color: 'bg-blue-100 text-blue-700' },
+  { name: 'Meet', url: 'https://meet.google.com/', icon: '📹', color: 'bg-emerald-100 text-emerald-600' },
+  { name: 'チャット', url: 'https://chat.google.com/', icon: '💬', color: 'bg-green-100 text-green-700' },
+  { name: '連絡先', url: 'https://contacts.google.com/', icon: '📇', color: 'bg-blue-100 text-blue-600' },
+  { name: 'Keep', url: 'https://keep.google.com/', icon: '💡', color: 'bg-yellow-100 text-yellow-700' },
+  { name: 'ToDo リスト', url: 'https://tasks.google.com/', icon: '✅', color: 'bg-blue-100 text-blue-600' },
+  { name: 'ドライブ', url: 'https://drive.google.com/', icon: '📁', color: 'bg-amber-100 text-amber-600' },
+  { name: 'ドキュメント', url: 'https://docs.google.com/document/', icon: '📄', color: 'bg-blue-100 text-blue-700' },
+  { name: 'スプレッドシート', url: 'https://docs.google.com/spreadsheets/', icon: '📊', color: 'bg-green-100 text-green-700' },
+  { name: 'スライド', url: 'https://docs.google.com/presentation/', icon: '📽️', color: 'bg-amber-100 text-amber-600' },
+  { name: 'フォーム', url: 'https://docs.google.com/forms/', icon: '📋', color: 'bg-purple-100 text-purple-700' },
+  { name: 'Vids', url: 'https://docs.google.com/videos/', icon: '🎞️', color: 'bg-purple-100 text-purple-600' },
+  { name: 'NotebookLM', url: 'https://notebooklm.google.com/', icon: '📓', color: 'bg-slate-100 text-slate-800' },
+  { name: 'Classroom', url: 'https://classroom.google.com/', icon: '🏫', color: 'bg-emerald-100 text-emerald-700' },
+  { name: 'Blogger', url: 'https://www.blogger.com/', icon: '🅱️', color: 'bg-orange-100 text-orange-600' },
+  { name: 'ブックス', url: 'https://books.google.com/', icon: '📚', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Scholar', url: 'https://scholar.google.com/', icon: '🎓', color: 'bg-blue-100 text-blue-800' },
+  { name: 'Cloud Console', url: 'https://console.cloud.google.com/', icon: '☁️', color: 'bg-sky-100 text-sky-700' },
+  { name: 'Colab', url: 'https://colab.research.google.com/', icon: '🐍', color: 'bg-yellow-100 text-yellow-700' },
+  { name: 'AI Studio', url: 'https://aistudio.google.com/', icon: '🤖', color: 'bg-indigo-100 text-indigo-600' },
+  { name: 'パスワード', url: 'https://passwords.google.com/', icon: '🔑', color: 'bg-blue-100 text-blue-700' },
+];
+const LAUNCHER_PRESETS = Object.fromEntries(Object.entries({
+  ai: EXTERNAL_AI_APPS, video: VIDEO_APPS, news: NEWS_APPS, books: BOOK_APPS,
+  radio: RADIO_APPS, transit: TRANSIT_APPS, weather: WEATHER_APPS, daily: DAILY_APPS,
+  music: MUSIC_SERVICES, google: GOOGLE_APPS,
+}).map(([key, apps]) => [key, apps.map((app) => ({ ...app, url: new URL(app.url).href }))]));
+
+export const RightAIChatPanel: React.FC = () => {
+  const [language, setLanguage] = useState<PanelLanguage>('ja');
+  const [os, setOS] = useState<LauncherOS | null>(null);
+  const t = (jp: string, en: string) => language === 'en' ? en : jp;
+  const toggleLanguage = () => {
+    const next = language === 'ja' ? 'en' : 'ja';
+    setLanguage(next);
+    try { localStorage.setItem(LANGUAGE_KEY, next); } catch {}
+  };
+  const [provider, setProvider] = useState<ExtendedAIProvider>('chatgpt');
+  const [settings, setSettings] = useState<AISettings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showRawKeys, setShowRawKeys] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const [openLauncher, setOpenLauncher] = useState<LauncherKey>('none');
+  const [googleSearch, setGoogleSearch] = useState('');
+  const [presetTab, setPresetTab] = useState<PresetCategory>('work');
+
+  const [messages, setMessages] = useState<SyncMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingMode, setLoadingMode] = useState<'chat' | 'image'>('chat');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+
+  const launcherBarRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setOS(detectLauncherOS(navigator));
+      try {
+        if (localStorage.getItem(LANGUAGE_KEY) === 'en') setLanguage('en');
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
+        }
+      } catch {}
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('dialog[open]')) return;
+      if (launcherBarRef.current && target instanceof Node && !launcherBarRef.current.contains(target)) {
+        setOpenLauncher('none');
+      }
+    };
+    if (openLauncher !== 'none') {
+      document.addEventListener('pointerdown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+    };
+  }, [openLauncher]);
+
+  const toggleLauncher = (key: LauncherKey) => {
+    setOpenLauncher((prev) => (prev === key ? 'none' : key));
+  };
+
+  const applyPreset = (promptText: string) => {
+    setInput(promptText);
+    inputRef.current?.focus();
+  };
+
+  const activePresets = QUICK_PRESETS.filter((p) => p.category === presetTab);
+
+
+  const handleSaveSettings = () => {
+    const cleaned: AISettings = {
+      ...settings,
+      chatgptKey: settings.chatgptKey.trim(),
+      geminiKey: settings.geminiKey.trim(),
+      perplexityKey: settings.perplexityKey.trim(),
+      claudeKey: settings.claudeKey.trim(),
+      copilotKey: settings.copilotKey.trim(),
+    };
+    setSettings(cleaned);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+    setSavedNotice(true);
+    setTimeout(() => {
+      setSavedNotice(false);
+      setShowSettings(false);
+    }, 800);
+  };
+
+  const handleKeyPaste = (
+    field: 'chatgptKey' | 'geminiKey' | 'perplexityKey' | 'claudeKey' | 'copilotKey',
+    e: React.ClipboardEvent<HTMLInputElement>
+  ) => {
+    e.stopPropagation();
+    const pasted = e.clipboardData?.getData('text');
+    if (pasted !== undefined) {
+      e.preventDefault();
+      setSettings((prev) => ({ ...prev, [field]: pasted.trim() }));
+    }
+  };
+
+  const getActiveCredentials = () => {
+    switch (provider) {
+      case 'chatgpt':
+        return {
+          apiKey: settings.chatgptKey.trim(),
+          model: settings.chatgptCustomModel.trim() || settings.chatgptModel,
+        };
+      case 'gemini':
+        return { apiKey: settings.geminiKey.trim(), model: settings.geminiModel };
+      case 'perplexity':
+        return { apiKey: settings.perplexityKey.trim(), model: settings.perplexityModel };
+      case 'claude':
+        return { apiKey: settings.claudeKey.trim(), model: settings.claudeModel };
+      case 'copilot':
+        return { apiKey: settings.copilotKey.trim(), model: settings.copilotModel };
+    }
+  };
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setPhoto(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handlePastePhoto = (e: React.ClipboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              setPhoto(reader.result);
+            }
+          };
+          reader.readAsDataURL(file);
+          break;
+        }
+      }
+    }
+  };
+
+  const executeSend = async (mode: 'chat' | 'image') => {
+    const currentText = input.trim();
+    const currentPhoto = mode === 'chat' ? photo : null;
+
+    if (mode === 'chat' && !currentText && !currentPhoto) return;
+    if (mode === 'image' && !currentText) {
+      setErrorMsg(t('描きたい内容を入力欄に書いてから「🎨 画像生成」を押してください。', 'Describe the image before selecting Image.'));
+      return;
+    }
+    if (loading) return;
+
+    const { apiKey, model } = getActiveCredentials();
+
+    setErrorMsg(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: 'user',
+        text: mode === 'image' ? `🎨 画像生成：${currentText}` : currentText || t('（写真を送信）', '(Photo sent)'),
+        photo: currentPhoto,
+      },
+    ]);
+    setInput('');
+    if (mode === 'chat') setPhoto(null);
+    setLoadingMode(mode);
+    setLoading(true);
+
+    try {
+      const res = await fetch('/api/sync-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider,
+          model,
+          apiKey,
+          message: currentText,
+          history: messages.map((m) => ({ role: m.role, text: m.text })),
+          imageBase64: currentPhoto,
+          mode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t('応答に失敗しました', 'Could not get a response'));
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: data.replyText || '',
+          generatedImage: data.generatedImage || null,
+          provider,
+          model: mode === 'image' ? (provider === 'chatgpt' ? 'DALL-E 3' : 'Imagen 3') : model,
+        },
+      ]);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : t('エラーが発生しました', 'Something went wrong')
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const copyReplyText = (text: string, idx: number) => {
+    if (!text.trim()) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          setCopiedIndex(idx);
+          setTimeout(() => setCopiedIndex(null), 1500);
+        },
+        () => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            setCopiedIndex(idx);
+            setTimeout(() => setCopiedIndex(null), 1500);
+          } catch {}
+        }
+      );
+    }
+  };
+
+  const openGmailWithReply = (text: string) => {
+    const subject = encodeURIComponent(t('AI共有メモ・作成内容', 'Shared AI notes'));
+    const body = encodeURIComponent(text);
+    window.open(
+      `https://mail.google.com/mail/?view=cm&fs=1&su=${subject}&body=${body}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const openOutlookWithReply = (text: string) => {
+    const subject = encodeURIComponent(t('AI共有メモ・作成内容', 'Shared AI notes'));
+    const body = encodeURIComponent(text);
+    window.open(
+      `https://outlook.live.com/mail/0/deeplink/compose?subject=${subject}&body=${body}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const renderGridPopup = (title: string, items: CatalogApp[], launch: (app: CatalogApp) => void, hold: (app: CatalogApp) => void, { appLabel, appGuide }: { appLabel: (app: CatalogApp) => string; appGuide: (app: CatalogApp) => string }, withSearch = false, emptyMessage = t('一致するサービスがありません', 'No matching services')) => (
+    <section aria-label={title} className="absolute top-full left-1/2 z-50 mt-1 flex max-h-[min(55dvh,22rem)] w-[calc(100%-1rem)] max-w-xs -translate-x-1/2 flex-col rounded-2xl border border-slate-700 bg-[#181c28] p-2 text-white shadow-2xl">
+      <div className="flex items-center justify-between px-1 pb-1 mb-1.5 border-b border-gray-700">
+        <h3 className="min-w-0 truncate text-sm font-bold text-slate-100">{title}</h3>
+        <button
+          type="button"
+          onClick={() => setOpenLauncher('none')}
+          className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-lg text-slate-200 hover:bg-white/10 hover:text-white"
+          aria-label={t('閉じる', 'Close')}
+        >
+          ✕
+        </button>
+      </div>
+
+      {withSearch && (
+        <input
+          type="text"
+          value={googleSearch}
+          onChange={(e) => setGoogleSearch(e.target.value)}
+          placeholder={t('サービス名で検索...', 'Search services…')}
+          className="w-full mb-1.5 px-2 py-1 rounded-lg bg-gray-800 border border-gray-700 text-[16px] text-white placeholder-gray-400 focus:outline-none focus:border-blue-400"
+        />
+      )}
+
+      <div className="grid grid-cols-3 gap-1 overflow-auto touch-auto pr-0.5">
+        {items.length > 0 ? (
+          items.map((item) => (
+            <HoldButton
+              key={item.url}
+              onPress={() => {
+                launch(item);
+                setOpenLauncher('none');
+              }}
+              onHold={() => hold(item)}
+              guide={appGuide(item)}
+              className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center hover:bg-white/10"
+            >
+              <LauncherAppBadge app={item} label={appLabel(item)} />
+              <span className="w-full break-words text-xs leading-tight text-slate-100 line-clamp-2">
+                {appLabel(item)}
+              </span>
+            </HoldButton>
+          ))
+        ) : (
+          <div className="col-span-3 py-5 text-center text-xs text-gray-400">
+            {emptyMessage}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  const providerTabs: { id: ExtendedAIProvider; label: string; color: string }[] = [
+    { id: 'chatgpt', label: 'ChatGPT', color: 'bg-emerald-600 text-white' },
+    { id: 'gemini', label: 'Gemini', color: 'bg-blue-600 text-white' },
+    { id: 'perplexity', label: 'Perplexity', color: 'bg-teal-600 text-white' },
+    { id: 'claude', label: 'Claude', color: 'bg-amber-600 text-white' },
+    { id: 'copilot', label: 'Copilot', color: 'bg-indigo-600 text-white' },
+  ];
+
+  const presetCategoryTabs: { id: PresetCategory; label: string; activeClass: string }[] = [
+    { id: 'work', label: t('💼 お仕事', '💼 Work'), activeClass: 'bg-emerald-600 text-white shadow-sm' },
+    { id: 'life', label: t('🏡 家事・子育て', '🏡 Home & Family'), activeClass: 'bg-amber-500 text-white shadow-sm' },
+    { id: 'care', label: t('🌿 整理・息抜き', '🌿 Planning & Breaks'), activeClass: 'bg-sky-600 text-white shadow-sm' },
+  ];
+
+  return (
+    <div
+      lang={language}
+      onPaste={handlePastePhoto}
+      className="w-full h-full min-h-0 overflow-y-scroll overflow-x-hidden touch-pan-y bg-white text-slate-900"
+    >
+      <div className="min-h-[calc(100%+1px)] flex flex-col">
+        {/* 1段目：内部チャットモデル切替と設定 */}
+        <div className="flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 bg-slate-100 border-b border-slate-200">
+          <div className="flex items-center gap-0.5 bg-slate-200/80 p-0.5 rounded-lg flex-wrap">
+            {providerTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setProvider(tab.id)}
+                className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold transition shrink-0 ${
+                  provider === tab.id ? `${tab.color} shadow-sm` : 'text-slate-600 hover:bg-slate-300/60'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 flex-wrap pr-1">
+            {os && (
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-bold text-sky-900" aria-label={t(`現在のOS: ${os}`, `Current OS: ${os}`)}>
+                {os}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              aria-label={t('英語表示に切り替え', 'Switch to Japanese')}
+              className={`${launcherButtonSize} rounded-md border border-slate-300 bg-white font-bold text-sm hover:bg-slate-100`}
+            >
+              🌐 <span className={language === 'ja' ? 'underline' : ''}>JP</span>
+              {' / '}
+              <span className={language === 'en' ? 'underline' : ''}>EN</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMessages([])}
+              className="px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] text-slate-600 hover:bg-slate-200 shrink-0"
+            >
+              {t('クリア', 'Clear')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettings(!showSettings)}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold border transition shrink-0 ${
+                showSettings
+                  ? 'bg-slate-800 text-white border-slate-800'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {t('🔑 接続設定', '🔑 Connection settings')}
+            </button>
+          </div>
+        </div>
+
+        <RightPanelAppCatalog loadCatalog={loadPopularApps} language={language} os={os} presets={LAUNCHER_PRESETS} onFolderOpen={(open) => setOpenLauncher(open ? 'folder' : 'none')} onUnfiledOpen={() => toggleLauncher('unfiled')}>
+          {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
+            <div
+              ref={launcherBarRef}
+              className="relative px-1.5 py-1 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 flex-wrap text-sm"
+            >
+              {popular.length > 0 && (
+                <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                  type="button"
+                  aria-expanded={openLauncher === 'popular'}
+                  onClick={() => toggleLauncher('popular')}
+                  className={`${launcherButtonSize} rounded-md border border-amber-300 bg-amber-50 font-bold hover:bg-amber-100`}
+                >
+                  {t('⭐ よく使う', '⭐ Favorites')}
+                </GuideButton>
+              )}
+              {openLauncher === 'popular' && renderGridPopup(t('⭐ よく使う', '⭐ Favorites'), popular, launch, (app) => holdApp(app, 'popular'), { appLabel, appGuide })}
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('ai')}
+                className={`${launcherButtonSize} rounded-md bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🤖</span>
+                <span>AI</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('video')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🎬</span>
+                <span>{t('映像', 'Video')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('news')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>📰</span>
+                <span>{t('ニュース', 'News')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('books')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>📚</span>
+                <span>{t('書籍', 'Books')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('radio')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>📻</span>
+                <span>{t('ラジオ', 'Radio')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('transit')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🚆</span>
+                <span>{t('乗換', 'Transit')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('weather')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🌤️</span>
+                <span>{t('天気', 'Weather')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('daily')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🛒</span>
+                <span>{t('日常', 'Daily')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('music')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+              >
+                <span>🎵</span>
+                <span>{t('音楽', 'Music')}</span>
+              </GuideButton>
+
+              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
+                type="button"
+                onClick={() => toggleLauncher('google')}
+                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
+                title={t('Google サービス一覧', 'Google services')}
+              >
+                <span className="text-xs leading-none">⠿</span>
+                <span>Google</span>
+              </GuideButton>
+
+              {controls}
+              {openLauncher === 'folder' && folderPopup && renderGridPopup(
+                folderPopup.title, folderPopup.items, launch, folderPopup.onHold, { appLabel, appGuide }, false,
+                t('このフォルダにはまだアプリがありません。', 'There are no apps in this folder yet.')
+              )}
+              {openLauncher === 'unfiled' && unfiledPopup && renderGridPopup(
+                unfiledPopup.title, unfiledPopup.items, launch, unfiledPopup.onHold, { appLabel, appGuide }
+              )}
+              {openLauncher === 'ai' && renderGridPopup(t('🤖 外部 AI サービス', '🤖 External AI services'), presetApps('ai'), launch, (app) => holdApp(app, 'ai'), { appLabel, appGuide })}
+              {openLauncher === 'video' && renderGridPopup(t('🎬 映像サブスク', '🎬 Video subscriptions'), presetApps('video'), launch, (app) => holdApp(app, 'video'), { appLabel, appGuide })}
+              {openLauncher === 'news' && renderGridPopup(t('📰 ニュース・読み物', '📰 News & reading'), presetApps('news'), launch, (app) => holdApp(app, 'news'), { appLabel, appGuide })}
+              {openLauncher === 'books' && renderGridPopup(t('📚 書籍・電子書籍', '📚 Books & e-books'), presetApps('books'), launch, (app) => holdApp(app, 'books'), { appLabel, appGuide })}
+              {openLauncher === 'radio' && renderGridPopup(t('📻 ラジオ・音声配信', '📻 Radio & audio'), presetApps('radio'), launch, (app) => holdApp(app, 'radio'), { appLabel, appGuide })}
+              {openLauncher === 'transit' && renderGridPopup(t('🚆 乗り換え・地図', '🚆 Transit & maps'), presetApps('transit'), launch, (app) => holdApp(app, 'transit'), { appLabel, appGuide })}
+              {openLauncher === 'weather' && renderGridPopup(t('🌤️ 天気・防災', '🌤️ Weather & safety'), presetApps('weather'), launch, (app) => holdApp(app, 'weather'), { appLabel, appGuide })}
+              {openLauncher === 'daily' && renderGridPopup(t('🛒 買い物・日常ツール', '🛒 Shopping & everyday tools'), presetApps('daily'), launch, (app) => holdApp(app, 'daily'), { appLabel, appGuide })}
+              {openLauncher === 'music' && renderGridPopup(t('🎵 音楽サブスク', '🎵 Music subscriptions'), presetApps('music'), launch, (app) => holdApp(app, 'music'), { appLabel, appGuide })}
+              {openLauncher === 'google' &&
+                renderGridPopup(t('Google サービス', 'Google services'), presetApps('google').filter((app) => [app.name, appLabel(app)].some((name) => name.toLowerCase().includes(googleSearch.trim().toLowerCase()))), launch, (app) => holdApp(app, 'google'), { appLabel, appGuide }, true)}
+            </div>
+          )}
+        </RightPanelAppCatalog>
+
+        {/* APIキー設定パネル */}
+        {showSettings && (
+          <div className="p-2 bg-slate-50 border-b border-slate-300 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="font-bold text-xs text-slate-800">
+                {t('APIキー・モデル設定（1つ入力でOK）', 'API keys and models (one key is enough)')}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRawKeys((prev) => !prev)}
+                className="px-2 py-0.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[10px] font-bold text-slate-700 shrink-0"
+              >
+                {showRawKeys ? t('🙈 隠す', '🙈 Hide') : t('👁️ 表示', '👁️ Show')}
+              </button>
+            </div>
+
+            <div className="space-y-1.5 p-2 bg-white rounded-xl border-2 border-emerald-300">
+              <div className="font-bold text-emerald-700 text-[11px]">{t('★ ChatGPT 設定', '★ ChatGPT settings')}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div>
+                  <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('ChatGPT APIキー', 'ChatGPT API key')}</label>
+                  <input
+                    type={showRawKeys ? 'text' : 'password'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={settings.chatgptKey}
+                    onChange={(e) => setSettings({ ...settings, chatgptKey: e.target.value })}
+                    onPaste={(e) => handleKeyPaste('chatgptKey', e)}
+                    placeholder="sk-..."
+                    className="w-full px-2 py-1 border rounded-lg font-mono text-[16px]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('モデル選択', 'Choose a model')}</label>
+                  <select
+                    value={settings.chatgptModel}
+                    onChange={(e) => setSettings({ ...settings, chatgptModel: e.target.value })}
+                    className="w-full px-2 py-1 border rounded-lg bg-white text-[16px]"
+                  >
+                    <option value="gpt-4o">{t('gpt-4o（万能・画像読取OK）', 'gpt-4o (general purpose, supports images)')}</option>
+                    <option value="gpt-4o-mini">{t('gpt-4o-mini（高速・低コスト）', 'gpt-4o-mini (fast and low-cost)')}</option>
+                    <option value="gpt-4.1">{t('gpt-4.1（高精度・長文構成）', 'gpt-4.1 (precise, supports long text)')}</option>
+                    <option value="gpt-4.1-mini">{t('gpt-4.1-mini（軽量高速）', 'gpt-4.1-mini (lightweight and fast)')}</option>
+                    <option value="o3-mini">{t('o3-mini（推論・論理整理）', 'o3-mini (reasoning)')}</option>
+                    <option value="o4-mini">{t('o4-mini（最新推論・画像OK）', 'o4-mini (reasoning, supports images)')}</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">
+                  {t('カスタムモデル名（任意）', 'Custom model name (optional)')}
+                </label>
+                <input
+                  type="text"
+                  value={settings.chatgptCustomModel}
+                  onChange={(e) => setSettings({ ...settings, chatgptCustomModel: e.target.value })}
+                  placeholder={t('例：gpt-5.4-pro（空欄なら上の選択を使用）', 'e.g. gpt-5.4-pro (optional)')}
+                  className="w-full px-2 py-1 border rounded-lg text-[16px]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-white rounded-xl border border-slate-200">
+              <div>
+                <label className="font-bold text-blue-700 block mb-0.5 text-[11px]">{t('Gemini APIキー（任意）', 'Gemini API key (optional)')}</label>
+                <input
+                  type={showRawKeys ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={settings.geminiKey}
+                  onChange={(e) => setSettings({ ...settings, geminiKey: e.target.value })}
+                  onPaste={(e) => handleKeyPaste('geminiKey', e)}
+                  placeholder="AIzaSy..."
+                  className="w-full px-2 py-1 border rounded-lg font-mono text-[16px]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('Gemini モデル', 'Gemini model')}</label>
+                <select
+                  value={settings.geminiModel}
+                  onChange={(e) => setSettings({ ...settings, geminiModel: e.target.value })}
+                  className="w-full px-2 py-1 border rounded-lg bg-white text-[16px]"
+                >
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-white rounded-xl border border-slate-200">
+              <div>
+                <label className="font-bold text-teal-700 block mb-0.5 text-[11px]">{t('Perplexity APIキー（任意）', 'Perplexity API key (optional)')}</label>
+                <input
+                  type={showRawKeys ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={settings.perplexityKey}
+                  onChange={(e) => setSettings({ ...settings, perplexityKey: e.target.value })}
+                  onPaste={(e) => handleKeyPaste('perplexityKey', e)}
+                  placeholder="pplx-..."
+                  className="w-full px-2 py-1 border rounded-lg font-mono text-[16px]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('Perplexity モデル', 'Perplexity model')}</label>
+                <select
+                  value={settings.perplexityModel}
+                  onChange={(e) => setSettings({ ...settings, perplexityModel: e.target.value })}
+                  className="w-full px-2 py-1 border rounded-lg bg-white text-[16px]"
+                >
+                  <option value="sonar-pro">{t('sonar-pro（検索強化）', 'sonar-pro (advanced search)')}</option>
+                  <option value="sonar">{t('sonar（高速検索）', 'sonar (fast search)')}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-white rounded-xl border border-slate-200">
+              <div>
+                <label className="font-bold text-amber-700 block mb-0.5 text-[11px]">{t('Claude APIキー（任意）', 'Claude API key (optional)')}</label>
+                <input
+                  type={showRawKeys ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={settings.claudeKey}
+                  onChange={(e) => setSettings({ ...settings, claudeKey: e.target.value })}
+                  onPaste={(e) => handleKeyPaste('claudeKey', e)}
+                  placeholder="sk-ant-..."
+                  className="w-full px-2 py-1 border rounded-lg font-mono text-[16px]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('Claude モデル', 'Claude model')}</label>
+                <select
+                  value={settings.claudeModel}
+                  onChange={(e) => setSettings({ ...settings, claudeModel: e.target.value })}
+                  className="w-full px-2 py-1 border rounded-lg bg-white text-[16px]"
+                >
+                  <option value="claude-sonnet-4-5">claude-sonnet-4-5</option>
+                  <option value="claude-opus-4-1">claude-opus-4-1</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-white rounded-xl border border-slate-200">
+              <div>
+                <label className="font-bold text-indigo-700 block mb-0.5 text-[11px]">{t('Copilot キー（任意）', 'Copilot key (optional)')}</label>
+                <input
+                  type={showRawKeys ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={settings.copilotKey}
+                  onChange={(e) => setSettings({ ...settings, copilotKey: e.target.value })}
+                  onPaste={(e) => handleKeyPaste('copilotKey', e)}
+                  placeholder={t('ghp_... または github_pat_...', 'ghp_... or github_pat_...')}
+                  className="w-full px-2 py-1 border rounded-lg font-mono text-[16px]"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-0.5 text-[11px]">{t('Copilot モデル', 'Copilot model')}</label>
+                <select
+                  value={settings.copilotModel}
+                  onChange={(e) => setSettings({ ...settings, copilotModel: e.target.value })}
+                  className="w-full px-2 py-1 border rounded-lg bg-white text-[16px]"
+                >
+                  <option value="gpt-4o">gpt-4o</option>
+                  <option value="gpt-4.1">gpt-4.1</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-0.5">
+              {savedNotice && <span className="text-emerald-600 font-bold">{t('✓ 保存しました！', '✓ Saved')}</span>}
+              <button
+                type="button"
+                onClick={handleSaveSettings}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+              >
+                {t('設定を保存する', 'Save settings')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* チャット履歴・初期ウェルカム画面 */}
+        <div className="flex-1 px-2 py-2 space-y-2.5">
+          {messages.length === 0 && (
+            <div className="flex flex-col items-center justify-center text-center px-0.5 py-1 space-y-2">
+              <div className="space-y-0.5 max-w-lg">
+                <div className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                  {t('お仕事も、暮らしも、1画面で完結', 'Work and everyday tasks in one place')}
+                </div>
+                <h2 className="text-xs sm:text-base font-extrabold text-slate-800 leading-snug">
+                  {t('検索タブだらけの毎日を卒業。', 'Spend less time switching between tabs.')}
+                  <br />
+                  {t('仕事のAIも、暮らしの便利も、相棒も1画面に。', 'Keep AI, daily tools and notes within reach.')}
+                </h2>
+              </div>
+
+              {/* カテゴリ切替タブ */}
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 border border-slate-200 flex-wrap justify-center">
+                {presetCategoryTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPresetTab(tab.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition shrink-0 ${
+                      presetTab === tab.id
+                        ? tab.activeClass
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* 選択中カテゴリの6カード */}
+              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-left">
+                {activePresets.map((preset) => (
+                  <button
+                    key={t(preset.label, preset.labelEn)}
+                    type="button"
+                    onClick={() => applyPreset(preset.prompt)}
+                    className="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 transition flex flex-col justify-center gap-0.5 group"
+                  >
+                    <span className="text-[11px] sm:text-xs font-bold text-slate-800 group-hover:text-emerald-800">
+                      {t(preset.label, preset.labelEn)}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      {t(preset.desc, preset.descEn)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-[10px] text-slate-400 px-1">
+                {t('カードを押すと入力欄にテンプレが入ります。回答後はメモ・Gmail・Outlookへ連携。', 'Choose a template to fill the message box. Send the reply to Notes, Gmail or Outlook.')}
+              </p>
+            </div>
+          )}
+
+          {messages.map((m, i) => (
+            <div key={i} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+              {m.role === 'assistant' && m.provider && (
+                <span className="text-[10px] font-bold text-slate-400 mb-0.5 px-1 uppercase">
+                  {m.provider} {m.model ? `(${m.model})` : ''}
+                </span>
+              )}
+              {m.photo && (
+                <img
+                  src={m.photo}
+                  alt={t('添付写真', 'Attached photo')}
+                  className="max-h-36 rounded-xl mb-1 border border-slate-200 object-contain"
+                />
+              )}
+              <div
+                className={`rounded-2xl px-3 py-2 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
+                  m.role === 'user'
+                    ? 'bg-slate-800 text-white'
+                    : 'bg-slate-100 text-slate-900 border border-slate-200'
+                }`}
+              >
+                {m.text}
+                {m.generatedImage && (
+                  <div className="mt-2 space-y-1">
+                    <img
+                      src={m.generatedImage}
+                      alt={t('生成画像', 'Generated image')}
+                      className="max-h-72 rounded-xl border border-slate-300 bg-white object-contain"
+                    />
+                    <div>
+                      <a
+                        href={m.generatedImage}
+                        download="ai-image.png"
+                        className="inline-block text-[11px] font-bold text-blue-600 hover:underline"
+                      >
+                        {t('⬇ 画像を保存する (.png)', '⬇ Save image (.png)')}
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {m.role === 'assistant' && m.text && (
+                <div className="flex items-center gap-1 mt-1 px-0.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => copyReplyText(m.text, i)}
+                    className="text-[10px] font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded-md border border-slate-200"
+                  >
+                    {copiedIndex === i ? t('✓ コピー済', '✓ Copied') : t('📋 コピー', '📋 Copy')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openGmailWithReply(m.text)}
+                    className="text-[10px] font-bold text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded-md border border-rose-200"
+                  >
+                    ✉️ Gmail
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openOutlookWithReply(m.text)}
+                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md border border-blue-200"
+                  >
+                    📧 Outlook
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+
+          {loading && (
+            <div className="text-[11px] text-slate-400 animate-pulse">
+              {loadingMode === 'image'
+                ? t(`${provider.toUpperCase()} で画像を生成中（10〜20秒ほど）...`, `${provider.toUpperCase()} is generating an image…`)
+                : t(`${provider.toUpperCase()} が考え中...`, `${provider.toUpperCase()} is thinking…`)}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded-xl p-2">
+              {errorMsg}
+            </div>
+          )}
+        </div>
+
+        {photo && (
+          <div className="px-2.5 py-1.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <img src={photo} alt={t('選択写真', 'Selected photo')} className="h-8 w-8 rounded object-cover border shrink-0" />
+              <span className="text-amber-900 font-medium text-[11px]">{t('写真を添付中', 'Photo attached')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPhoto(null)}
+              className="text-amber-700 underline font-bold text-[11px] shrink-0 ml-2"
+            >
+              {t('外す', 'Remove')}
+            </button>
+          </div>
+        )}
+
+        {/* 入力欄の上：カテゴリ切替つき定型チップバー（横スクロールバー維持） */}
+        <div className="px-1.5 pt-1 pb-1 border-t border-slate-100 bg-slate-50/80 flex items-center gap-1 overflow-x-auto touch-pan-x text-[10px]">
+          <button
+            type="button"
+            onClick={() =>
+              setPresetTab((prev) =>
+                prev === 'work' ? 'life' : prev === 'life' ? 'care' : 'work'
+              )
+            }
+            className="px-1.5 py-0.5 rounded-full bg-slate-800 text-white font-bold shrink-0"
+            title={t('クリックで定型カテゴリを切替', 'Switch template category')}
+          >
+            {presetTab === 'work' ? t('💼 仕事▾', '💼 Work ▾') : presetTab === 'life' ? t('🏡 家事育児▾', '🏡 Home ▾') : t('🌿 整理▾', '🌿 Planning ▾')}
+          </button>
+          {activePresets.map((preset) => (
+            <button
+              key={t(preset.label, preset.labelEn)}
+              type="button"
+              onClick={() => applyPreset(preset.prompt)}
+              className="px-1.5 py-0.5 rounded-full bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium shrink-0 transition"
+            >
+              {t(preset.label, preset.labelEn)}
+            </button>
+          ))}
+        </div>
+
+        {/* 下部入力バー */}
+        <div className="p-1.5 pb-6 sm:p-2 bg-white flex items-center gap-1">
+          <label className="cursor-pointer px-1.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[10px] sm:text-xs font-bold text-slate-700 shrink-0">
+            {t('📷 写真', '📷 Photo')}
+            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+          </label>
+
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) executeSend('chat');
+            }}
+            placeholder={t(`${provider.toUpperCase()} に入力...`, `Message ${provider.toUpperCase()}…`)}
+            className="flex-1 min-w-0 px-2 py-1.5 rounded-xl border border-slate-300 text-[16px] leading-normal focus:outline-none focus:border-blue-500"
+          />
+
+          <button
+            type="button"
+            onClick={() => executeSend('image')}
+            disabled={loading}
+            className="px-1.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-400 text-white text-[10px] sm:text-xs font-bold shrink-0"
+          >
+            {t('🎨 画像', '🎨 Image')}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => executeSend('chat')}
+            disabled={loading}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-[11px] sm:text-xs font-bold shrink-0"
+          >
+            {t('送信', 'Send')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
