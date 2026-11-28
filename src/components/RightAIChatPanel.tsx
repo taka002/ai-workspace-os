@@ -7,6 +7,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { AIProvider } from '@/pages/api/sync-ai';
 import { detectLauncherOS } from '@/utils/launcherPlatform';
 import type { LauncherOS } from '@/utils/launcherPlatform';
+import {
+  DEFAULT_FOLDER_THEME_SETTINGS,
+  FOLDER_THEME_PRESETS,
+  contrastFolderText,
+  folderColorsFor,
+  parseFolderThemeSettings,
+} from '@/utils/folderThemes';
+import type {
+  FolderColors,
+  FolderThemeSettings,
+} from '@/utils/folderThemes';
 import { GuideButton } from './RightPanelGuideButton';
 import { LauncherAppBadge } from './RightPanelIcons';
 
@@ -54,6 +65,7 @@ const DEFAULT_SETTINGS: AISettings = {
 const STORAGE_KEY = 'ai_shain_right_panel_settings_v1';
 const LANGUAGE_KEY = 'ai_shain_right_panel_language_v1';
 const BACKGROUND_STORAGE_KEY = 'ai_workspace_background_v1';
+const FOLDER_THEME_STORAGE_KEY = 'ai_workspace_folder_themes_v1';
 
 type BackgroundPresetId = 'white' | 'latte' | 'midnight' | 'mint' | 'custom';
 
@@ -520,6 +532,13 @@ export const RightAIChatPanel: React.FC = () => {
     useState<WorkspaceBackground>(DEFAULT_BACKGROUND);
   const [showBackgroundSettings, setShowBackgroundSettings] = useState(false);
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
+  const [folderThemeSettings, setFolderThemeSettings] =
+    useState<FolderThemeSettings>(DEFAULT_FOLDER_THEME_SETTINGS);
+  const [editingFolderTheme, setEditingFolderTheme] = useState<{
+    key: string;
+    label: string;
+  } | null>(null);
+  const [folderThemeError, setFolderThemeError] = useState<string | null>(null);
   const [showRawKeys, setShowRawKeys] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -551,6 +570,13 @@ export const RightAIChatPanel: React.FC = () => {
         if (savedBackground) {
           const parsed = parseWorkspaceBackground(JSON.parse(savedBackground));
           if (parsed) setBackground(parsed);
+        }
+        const savedFolderThemes = localStorage.getItem(
+          FOLDER_THEME_STORAGE_KEY
+        );
+        if (savedFolderThemes) {
+          const parsed = parseFolderThemeSettings(JSON.parse(savedFolderThemes));
+          if (parsed) setFolderThemeSettings(parsed);
         }
       } catch {}
     });
@@ -599,6 +625,34 @@ export const RightAIChatPanel: React.FC = () => {
     }
   };
 
+  const saveFolderThemeSettings = (next: FolderThemeSettings) => {
+    setFolderThemeSettings(next);
+    setFolderThemeError(null);
+    try {
+      localStorage.setItem(FOLDER_THEME_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      setFolderThemeError(
+        t(
+          'フォルダの色テーマを保存できませんでした。',
+          'Could not save folder color themes.'
+        )
+      );
+    }
+  };
+
+  const updateFolderColors = (key: string, colors: FolderColors) => {
+    saveFolderThemeSettings({
+      ...folderThemeSettings,
+      overrides: { ...folderThemeSettings.overrides, [key]: colors },
+    });
+  };
+
+  const editFolderColors = (key: string, label: string) => {
+    setEditingFolderTheme({ key, label });
+    setShowBackgroundSettings(true);
+    setOpenLauncher('none');
+  };
+
   const handleBackgroundUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
@@ -634,6 +688,9 @@ export const RightAIChatPanel: React.FC = () => {
   );
   const darkCanvas =
     background.preset === 'midnight' || Boolean(background.image);
+  const editingColors = editingFolderTheme
+    ? folderColorsFor(folderThemeSettings, editingFolderTheme.key)
+    : null;
 
   const handleSaveSettings = () => {
     const cleaned: AISettings = {
@@ -894,6 +951,36 @@ export const RightAIChatPanel: React.FC = () => {
     { id: 'care', label: t('🌿 整理・息抜き', '🌿 Planning & Breaks'), activeClass: 'bg-sky-600 text-white shadow-sm' },
   ];
 
+  const renderPresetLauncher = (
+    key: Exclude<LauncherKey, 'none' | 'folder' | 'unfiled'>,
+    icon: string,
+    label: string
+  ) => {
+    const colors = folderColorsFor(folderThemeSettings, `preset:${key}`);
+    return (
+      <HoldButton
+        key={key}
+        guide={t(
+          'タップで一覧を表示、長押しで色を変更',
+          'Tap to open / long-press to change colors'
+        )}
+        selected={openLauncher === key}
+        onPress={() => toggleLauncher(key)}
+        onHold={() => editFolderColors(`preset:${key}`, label)}
+        style={{
+          backgroundColor: colors.background,
+          color: colors.foreground,
+          borderColor: colors.foreground,
+        }}
+        className={`${launcherButtonSize} flex shrink-0 items-center gap-1 rounded-md border font-bold shadow-sm transition hover:brightness-95`}
+      >
+        <span>{icon}</span>
+        <span>{label}</span>
+        <span aria-hidden="true" className="ml-1 text-xs">🎨</span>
+      </HoldButton>
+    );
+  };
+
   return (
     <div
       lang={language}
@@ -929,7 +1016,7 @@ export const RightAIChatPanel: React.FC = () => {
       )}
       <div className="relative z-10 flex min-h-[calc(100%+1px)] flex-col">
         {/* 1段目：内部チャットモデル切替と設定 */}
-        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-white/40 bg-white/70 px-1.5 py-1 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-white/60 bg-white/95 px-1.5 py-1 text-slate-900 shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-0.5 bg-slate-200/80 p-0.5 rounded-lg flex-wrap">
             {providerTabs.map((tab) => (
               <button
@@ -1119,6 +1206,138 @@ export const RightAIChatPanel: React.FC = () => {
               </div>
             )}
 
+            <section
+              aria-label={t('フォルダの色テーマ', 'Folder color themes')}
+              className="space-y-2 border-t border-slate-200 pt-3"
+            >
+              <h3 className="text-sm font-bold">
+                📁 {t('フォルダの色テーマ', 'Folder color themes')}
+              </h3>
+              <p className="text-xs text-slate-600">
+                {t(
+                  '一括テーマを選ぶと、個別に設定した色を含めて全フォルダが切り替わります。',
+                  'Choosing a global theme applies it to every folder and clears individual overrides.'
+                )}
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {FOLDER_THEME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={folderThemeSettings.theme === preset.id}
+                    onClick={() =>
+                      saveFolderThemeSettings({
+                        theme: preset.id,
+                        overrides: {},
+                      })
+                    }
+                    className={`min-h-12 rounded-xl border px-2 py-2 text-left text-xs font-semibold shadow-sm transition ${
+                      folderThemeSettings.theme === preset.id
+                        ? 'border-[#a88950] ring-2 ring-[#c7aa72]/70'
+                        : 'border-slate-300'
+                    }`}
+                    style={{
+                      backgroundColor: preset.background,
+                      color: preset.foreground,
+                    }}
+                  >
+                    {t(preset.label, preset.labelEn)}
+                  </button>
+                ))}
+              </div>
+
+              {editingFolderTheme && editingColors && (
+                <div className="space-y-2 rounded-xl border border-[#c7aa72]/60 bg-slate-50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold">
+                      {t('色を編集:', 'Edit colors:')} {editingFolderTheme.label}
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setEditingFolderTheme(null)}
+                      className="rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-200"
+                    >
+                      {t('閉じる', 'Close')}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      {t('背景色', 'Background')}
+                      <input
+                        type="color"
+                        value={
+                          /^#[\da-f]{6}$/i.test(editingColors.background)
+                            ? editingColors.background
+                            : '#0f172a'
+                        }
+                        onChange={(event) => {
+                          const backgroundColor = event.currentTarget.value;
+                          updateFolderColors(editingFolderTheme.key, {
+                            background: backgroundColor,
+                            foreground: contrastFolderText(backgroundColor),
+                          });
+                        }}
+                        aria-label={t('フォルダの背景色', 'Folder background color')}
+                        className="size-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      {t('文字色', 'Text')}
+                      <input
+                        type="color"
+                        value={
+                          /^#[\da-f]{6}$/i.test(editingColors.foreground)
+                            ? editingColors.foreground
+                            : '#ffffff'
+                        }
+                        onChange={(event) =>
+                          updateFolderColors(editingFolderTheme.key, {
+                            ...editingColors,
+                            foreground: event.currentTarget.value,
+                          })
+                        }
+                        aria-label={t('フォルダの文字色', 'Folder text color')}
+                        className="size-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateFolderColors(editingFolderTheme.key, {
+                          ...editingColors,
+                          foreground: contrastFolderText(
+                            editingColors.background
+                          ),
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                    >
+                      {t('文字色を自動調整', 'Auto text contrast')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const overrides = { ...folderThemeSettings.overrides };
+                        delete overrides[editingFolderTheme.key];
+                        saveFolderThemeSettings({
+                          ...folderThemeSettings,
+                          overrides,
+                        });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                    >
+                      {t('一括テーマに戻す', 'Use global theme')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {folderThemeError && (
+                <p role="alert" className="text-sm font-medium text-red-700">
+                  {folderThemeError}
+                </p>
+              )}
+            </section>
+
             {backgroundError && (
               <p role="alert" className="text-sm font-medium text-red-700">
                 {backgroundError}
@@ -1134,113 +1353,35 @@ export const RightAIChatPanel: React.FC = () => {
           </section>
         )}
 
-        <RightPanelAppCatalog loadCatalog={loadPopularApps} language={language} os={os} presets={LAUNCHER_PRESETS} onFolderOpen={(open) => setOpenLauncher(open ? 'folder' : 'none')} onUnfiledOpen={() => toggleLauncher('unfiled')}>
+        <RightPanelAppCatalog
+          loadCatalog={loadPopularApps}
+          language={language}
+          os={os}
+          presets={LAUNCHER_PRESETS}
+          folderThemeSettings={folderThemeSettings}
+          onEditFolderTheme={editFolderColors}
+          onFolderOpen={(open) => setOpenLauncher(open ? 'folder' : 'none')}
+          onUnfiledOpen={() => toggleLauncher('unfiled')}
+        >
           {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
             <div
               ref={launcherBarRef}
-              className="relative flex flex-wrap items-center gap-1.5 border-b border-white/40 bg-white/60 px-1.5 py-1 text-sm backdrop-blur-md"
+              className="relative flex flex-wrap items-center gap-1.5 border-b border-white/60 bg-white/95 px-1.5 py-1 text-sm text-slate-900 shadow-sm backdrop-blur-md"
             >
               {popular.length > 0 && (
-                <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                  type="button"
-                  aria-expanded={openLauncher === 'popular'}
-                  onClick={() => toggleLauncher('popular')}
-                  className={`${launcherButtonSize} rounded-md border border-amber-300 bg-amber-50 font-bold hover:bg-amber-100`}
-                >
-                  {t('⭐ よく使う', '⭐ Favorites')}
-                </GuideButton>
+                renderPresetLauncher('popular', '⭐', t('よく使う', 'Favorites'))
               )}
               {openLauncher === 'popular' && renderGridPopup(t('⭐ よく使う', '⭐ Favorites'), popular, launch, (app) => holdApp(app, 'popular'), { appLabel, appGuide })}
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('ai')}
-                className={`${launcherButtonSize} rounded-md bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🤖</span>
-                <span>AI</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('video')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🎬</span>
-                <span>{t('映像', 'Video')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('news')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>📰</span>
-                <span>{t('ニュース', 'News')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('books')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>📚</span>
-                <span>{t('書籍', 'Books')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('radio')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>📻</span>
-                <span>{t('ラジオ', 'Radio')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('transit')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🚆</span>
-                <span>{t('乗換', 'Transit')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('weather')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🌤️</span>
-                <span>{t('天気', 'Weather')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('daily')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🛒</span>
-                <span>{t('日常', 'Daily')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('music')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-              >
-                <span>🎵</span>
-                <span>{t('音楽', 'Music')}</span>
-              </GuideButton>
-
-              <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
-                type="button"
-                onClick={() => toggleLauncher('google')}
-                className={`${launcherButtonSize} rounded-md bg-white hover:bg-slate-100 text-slate-800 font-bold border border-slate-300 flex items-center gap-0.5 shadow-sm shrink-0`}
-                title={t('Google サービス一覧', 'Google services')}
-              >
-                <span className="text-xs leading-none">⠿</span>
-                <span>Google</span>
-              </GuideButton>
+              {renderPresetLauncher('ai', '🤖', 'AI')}
+              {renderPresetLauncher('video', '🎬', t('映像', 'Video'))}
+              {renderPresetLauncher('news', '📰', t('ニュース', 'News'))}
+              {renderPresetLauncher('books', '📚', t('書籍', 'Books'))}
+              {renderPresetLauncher('radio', '📻', t('ラジオ', 'Radio'))}
+              {renderPresetLauncher('transit', '🚆', t('乗換', 'Transit'))}
+              {renderPresetLauncher('weather', '🌤️', t('天気', 'Weather'))}
+              {renderPresetLauncher('daily', '🛒', t('日常', 'Daily'))}
+              {renderPresetLauncher('music', '🎵', t('音楽', 'Music'))}
+              {renderPresetLauncher('google', '⠿', 'Google')}
 
               {controls}
               {openLauncher === 'folder' && folderPopup && renderGridPopup(
@@ -1452,7 +1593,7 @@ export const RightAIChatPanel: React.FC = () => {
         <div className="flex-1 px-2 py-2 space-y-2.5">
           {messages.length === 0 && (
             <div className="flex flex-col items-center justify-center text-center px-0.5 py-1 space-y-2">
-              <div className="space-y-0.5 max-w-lg">
+              <div className="max-w-lg space-y-0.5 rounded-2xl border border-[#c7aa72]/50 bg-white/95 px-3 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
                 <div className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
                   {t('お仕事も、暮らしも、1画面で完結', 'Work and everyday tasks in one place')}
                 </div>

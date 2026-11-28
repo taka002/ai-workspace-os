@@ -29,7 +29,9 @@ import {
 } from '@/utils/catalogDatabase'
 import { categoryLabel, launcherLabels } from './rightPanelLocale'
 import type { PanelLanguage } from './rightPanelLocale'
-import type { FormEvent, PointerEvent, ReactNode } from 'react'
+import { folderColorsFor } from '@/utils/folderThemes'
+import type { FolderThemeSettings } from '@/utils/folderThemes'
+import type { CSSProperties, FormEvent, PointerEvent, ReactNode } from 'react'
 
 export type CatalogApp = AppAvailability & {
   name: string
@@ -324,6 +326,7 @@ export function HoldButton({
   selected,
   className = button,
   guide,
+  style,
 }: {
   children: ReactNode
   onPress: () => void
@@ -331,6 +334,7 @@ export function HoldButton({
   selected?: boolean
   className?: string
   guide?: string
+  style?: CSSProperties
 }) {
   const press = useRef<
     { id: number; x: number; y: number; timer: number } | undefined
@@ -348,7 +352,7 @@ export function HoldButton({
       type="button"
       guide={guide}
       aria-pressed={selected}
-      style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
+      style={{ ...style, WebkitTouchCallout: 'none', userSelect: 'none' }}
       className={`${className} touch-manipulation select-none ${selected ? 'ring-2 ring-[#d6bb82]' : ''}`}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return
@@ -401,6 +405,8 @@ export default function RightPanelAppCatalog({
   language,
   os,
   presets,
+  folderThemeSettings,
+  onEditFolderTheme,
   onFolderOpen,
   onUnfiledOpen,
   children,
@@ -409,6 +415,8 @@ export default function RightPanelAppCatalog({
   language: PanelLanguage
   os?: LauncherOS | null
   presets: Record<string, CatalogApp[]>
+  folderThemeSettings: FolderThemeSettings
+  onEditFolderTheme: (key: string, label: string) => void
   onFolderOpen?: (open: boolean) => void
   onUnfiledOpen?: () => void
   children: (
@@ -642,6 +650,9 @@ export default function RightPanelAppCatalog({
   const selectedPreset = target?.folder.startsWith('preset:')
     ? target.folder.slice(7)
     : undefined
+  const selectedPresetLabel = Object.entries(launcherLabels).find(
+    ([key]) => key === selectedPreset
+  )?.[1][language === 'en' ? 1 : 0]
   const selected = data.folders.find((folder) => folder.id === target?.folder)
   const selectedList = target?.unfiled
     ? data.unfiledItems
@@ -1514,6 +1525,11 @@ export default function RightPanelAppCatalog({
                 <HoldButton
                   key={folder.id}
                   selected={active?.id === folder.id}
+                  style={folderColorsFor(
+                    folderThemeSettings,
+                    `folder:${folder.id}`
+                  )}
+                  className={`${button} flex w-full items-center justify-center gap-1`}
                   guide={t(
                     'タップでフォルダを表示 / 長押しで操作メニュー',
                     'Tap to show folder / Long-press for options'
@@ -1521,7 +1537,7 @@ export default function RightPanelAppCatalog({
                   onPress={() => select(folder.id)}
                   onHold={() => actions(folder.id)}
                 >
-                  {folder.icon} {folderCountLabel(folder)}
+                  {folder.icon} {folderCountLabel(folder)} <span aria-hidden="true">🎨</span>
                 </HoldButton>
               ))}
             </div>
@@ -2060,6 +2076,25 @@ export default function RightPanelAppCatalog({
             >
               {t('📁 別フォルダへ移動', '📁 Move to another folder')}
             </button>
+            {(selected || selectedPreset) && (
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  const key = selected
+                    ? `folder:${selected.id}`
+                    : selectedPreset
+                      ? `preset:${selectedPreset}`
+                      : ''
+                  const label =
+                    selected?.name ?? selectedPresetLabel ?? selectedPreset ?? ''
+                  open(null)
+                  onEditFolderTheme(key, label)
+                }}
+              >
+                {t('🎨 フォルダの色変更', '🎨 Change folder colors')}
+              </button>
+            )}
             {actionApp && (
               <button
                 type="button"
