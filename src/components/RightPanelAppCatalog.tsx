@@ -102,8 +102,9 @@ const initial: Data = {
   usage: {},
 }
 const button =
-  'min-h-[42px] max-w-full break-words rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm hover:bg-slate-100 disabled:opacity-50'
-const input = 'min-h-[42px] w-full rounded-md border border-slate-300 px-3'
+  'min-h-[42px] max-w-full break-words rounded-md border border-[#c7aa72]/55 bg-slate-800/90 px-3.5 py-2 text-sm text-slate-100 shadow-sm transition hover:border-[#e4ce9f]/80 hover:bg-slate-700/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6bb82] disabled:opacity-50'
+const input =
+  'min-h-[42px] w-full rounded-md border border-slate-500 bg-slate-900/80 px-3 text-slate-50 placeholder:text-slate-400 focus:border-[#d6bb82] focus:outline-none'
 
 function currentTimestamp() {
   return Date.now()
@@ -348,7 +349,7 @@ export function HoldButton({
       guide={guide}
       aria-pressed={selected}
       style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
-      className={`${className} touch-manipulation select-none ${selected ? 'ring-2 ring-sky-500' : ''}`}
+      className={`${className} touch-manipulation select-none ${selected ? 'ring-2 ring-[#d6bb82]' : ''}`}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return
         suppress.current = false
@@ -1404,7 +1405,7 @@ export default function RightPanelAppCatalog({
           )}
         </div>
         {featured && trendSnapshot.updatedAt > 0 && (
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-slate-300">
             {t('最終更新', 'Last updated')}{' '}
             {new Date(trendSnapshot.updatedAt).toLocaleString(
               language === 'en' ? 'en' : 'ja-JP'
@@ -1413,7 +1414,7 @@ export default function RightPanelAppCatalog({
           </p>
         )}
         {featured && trendStatus !== 'idle' && (
-          <p role="status" className="text-xs text-slate-600">
+          <p role="status" className="text-xs text-slate-300">
             {trendStatus === 'loading'
               ? t('最新アプリを取得中…', 'Fetching the latest charts…')
               : t(
@@ -1450,11 +1451,11 @@ export default function RightPanelAppCatalog({
                   {added && ' ✓'}
                 </span>
                 {app.category && (
-                  <span className="block text-xs text-slate-600">
+                  <span className="block text-xs text-slate-300">
                     {categoryLabel(app.category, language)}
                   </span>
                 )}
-                <span className="flex flex-wrap justify-center gap-1 text-xs text-slate-600">
+                <span className="flex flex-wrap justify-center gap-1 text-xs text-slate-300">
                   {[
                     ...(info.platforms ?? []).map(
                       (item) =>
@@ -1462,7 +1463,10 @@ export default function RightPanelAppCatalog({
                     ),
                     ...(info.regions ?? []),
                   ].map((badge) => (
-                    <span key={badge} className="rounded bg-slate-100 px-1">
+                    <span
+                      key={badge}
+                      className="rounded border border-white/10 bg-slate-700 px-1 text-slate-100"
+                    >
                       {badge}
                     </span>
                   ))}
@@ -1477,7 +1481,7 @@ export default function RightPanelAppCatalog({
           })}
         </div>
         {apps.length === 0 && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-300">
             {searchText
               ? t('一致するアプリがありません。', 'No matching apps.')
               : t('まだアプリがありません。', 'No apps yet.')}
@@ -1597,7 +1601,7 @@ export default function RightPanelAppCatalog({
           event.preventDefault()
           open(null)
         }}
-        className="m-auto max-h-[85dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto rounded-xl border border-slate-300 bg-white p-4 text-slate-900 backdrop:bg-black/50"
+        className="m-auto max-h-[85dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[#d6bb82]/70 bg-slate-950/90 p-4 text-slate-100 shadow-2xl shadow-black/40 backdrop-blur-xl backdrop:bg-slate-950/65 backdrop:backdrop-blur-sm"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2
@@ -1774,7 +1778,7 @@ export default function RightPanelAppCatalog({
               </button>
             )}
             {message && (
-              <p role="status" className="break-words text-sm text-slate-800">
+              <p role="status" className="break-words text-sm text-slate-200">
                 {message}
               </p>
             )}
@@ -1833,7 +1837,7 @@ export default function RightPanelAppCatalog({
                     <button
                       key={limit}
                       type="button"
-                      className={button}
+                      className={`${button} ${trendLimit === limit ? 'ring-2 ring-[#d6bb82]' : ''}`}
                       aria-pressed={trendLimit === limit}
                       onClick={() => setTrendLimit(limit)}
                     >
@@ -1882,7 +1886,7 @@ export default function RightPanelAppCatalog({
                 <div className="space-y-2">
                   <p
                     id="right-panel-app-search-hint"
-                    className="text-sm text-slate-600"
+                    className="text-sm text-slate-300"
                   >
                     {t(
                       'タップで開く・長押しでフォルダに追加できます。',
@@ -1899,7 +1903,7 @@ export default function RightPanelAppCatalog({
                         key={category}
                         type="button"
                         aria-pressed={category === exactCategory}
-                        className={`${button} ${category === exactCategory ? 'ring-2 ring-sky-500' : ''}`}
+                        className={`${button} ${category === exactCategory ? 'ring-2 ring-[#d6bb82]' : ''}`}
                         onClick={() =>
                           updateQuery(
                             category === exactCategory
@@ -1938,7 +1942,7 @@ export default function RightPanelAppCatalog({
                         `Add “${searchText}” as entered`
                       )}
                     </button>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-300">
                       {t(
                         'Google検索へのショートカットとして追加します。',
                         'Adds a shortcut to Google Search.'
@@ -1962,12 +1966,12 @@ export default function RightPanelAppCatalog({
                   results.slice(0, 40)
                 )}
                 {searching && (
-                  <p role="status" className="text-sm text-slate-600">
+                  <p role="status" className="text-sm text-slate-300">
                     {t('App Storeを検索中…', 'Searching the App Store…')}
                   </p>
                 )}
                 {!hasCatalog && (
-                  <p role="status" className="text-sm text-slate-600">
+                  <p role="status" className="text-sm text-slate-300">
                     {catalogFailed
                       ? t(
                           'ローカルカタログを読み込めませんでした。',
@@ -2092,7 +2096,7 @@ export default function RightPanelAppCatalog({
               {t('既存の移動先フォルダ', 'Existing folders')}
             </h3>
             {!destinations.length && !actionApp && (
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-slate-300">
                 {t('選べる既存フォルダがありません。', 'No eligible folders.')}
               </p>
             )}

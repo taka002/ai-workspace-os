@@ -256,7 +256,7 @@ export function LauncherIconPicker({
   automaticLabel?: string
 }) {
   const cell =
-    'min-h-[42px] rounded-md border border-slate-300 bg-white px-1 py-1 text-lg hover:bg-slate-100'
+    'min-h-[42px] rounded-md border border-slate-600 bg-slate-800 px-1 py-1 text-lg text-slate-100 hover:border-[#d6bb82] hover:bg-slate-700'
   return (
     <fieldset className="space-y-1">
       <legend className="font-medium">{label}</legend>
@@ -265,7 +265,7 @@ export function LauncherIconPicker({
           <button
             type="button"
             aria-pressed={!selected}
-            className={`${cell} text-xs ${!selected ? 'ring-2 ring-sky-500' : ''}`}
+            className={`${cell} text-xs ${!selected ? 'ring-2 ring-[#d6bb82]' : ''}`}
             onClick={() => onSelect(undefined)}
           >
             {automaticLabel}
@@ -276,7 +276,7 @@ export function LauncherIconPicker({
             key={icon}
             type="button"
             aria-pressed={selected === icon}
-            className={`${cell} ${selected === icon ? 'ring-2 ring-sky-500' : ''}`}
+            className={`${cell} ${selected === icon ? 'ring-2 ring-[#d6bb82]' : ''}`}
             onClick={() => onSelect(icon)}
           >
             {icon}

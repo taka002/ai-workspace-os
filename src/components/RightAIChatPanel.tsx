@@ -53,6 +53,56 @@ const DEFAULT_SETTINGS: AISettings = {
 
 const STORAGE_KEY = 'ai_shain_right_panel_settings_v1';
 const LANGUAGE_KEY = 'ai_shain_right_panel_language_v1';
+const BACKGROUND_STORAGE_KEY = 'ai_workspace_background_v1';
+
+type BackgroundPresetId = 'white' | 'latte' | 'midnight' | 'mint' | 'custom';
+
+interface WorkspaceBackground {
+  preset: BackgroundPresetId;
+  color: string;
+  image: string | null;
+  brightness: number;
+  overlay: number;
+}
+
+const BACKGROUND_PRESETS = [
+  {
+    id: 'white',
+    label: 'クリーンホワイト',
+    labelEn: 'Clean white',
+    color: '#f8fafc',
+    gradient: 'linear-gradient(135deg, #ffffff 0%, #e2e8f0 100%)',
+  },
+  {
+    id: 'latte',
+    label: 'カフェラテベージュ',
+    labelEn: 'Cafe latte beige',
+    color: '#e8d8c3',
+    gradient: 'linear-gradient(135deg, #f8efe3 0%, #d2b99b 100%)',
+  },
+  {
+    id: 'midnight',
+    label: 'ミッドナイトダーク',
+    labelEn: 'Midnight dark',
+    color: '#101827',
+    gradient: 'linear-gradient(135deg, #0b1020 0%, #17243b 55%, #26354e 100%)',
+  },
+  {
+    id: 'mint',
+    label: 'ミントグリーン',
+    labelEn: 'Mint green',
+    color: '#d9f4e9',
+    gradient: 'linear-gradient(135deg, #f0fdf7 0%, #b6ead5 100%)',
+  },
+] as const;
+
+const DEFAULT_BACKGROUND: WorkspaceBackground = {
+  preset: 'white',
+  color: '#f8fafc',
+  image: null,
+  brightness: 1,
+  overlay: 0.28,
+};
 
 interface LauncherItem {
   name: string;
@@ -62,6 +112,71 @@ interface LauncherItem {
 }
 
 const launcherButtonSize = 'min-h-[42px] px-3.5 py-2';
+
+function parseWorkspaceBackground(value: unknown): WorkspaceBackground | null {
+  if (!value || typeof value !== 'object') return null;
+  const saved = value as Partial<WorkspaceBackground>;
+  const validPreset =
+    saved.preset === 'custom' ||
+    BACKGROUND_PRESETS.some((preset) => preset.id === saved.preset);
+  const validImage =
+    saved.image === null ||
+    (typeof saved.image === 'string' &&
+      /^data:image\/(?:jpeg|png|webp);base64,/i.test(saved.image));
+  if (
+    !validPreset ||
+    typeof saved.color !== 'string' ||
+    !/^#[\da-f]{6}$/i.test(saved.color) ||
+    !validImage ||
+    typeof saved.brightness !== 'number' ||
+    typeof saved.overlay !== 'number'
+  )
+    return null;
+  return {
+    preset: saved.preset as BackgroundPresetId,
+    color: saved.color,
+    image: saved.image ?? null,
+    brightness: Math.max(0.5, Math.min(1.5, saved.brightness)),
+    overlay: Math.max(0, Math.min(0.65, saved.overlay)),
+  };
+}
+
+function optimizeBackgroundImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read-failed'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('invalid-image'));
+        return;
+      }
+      const image = new Image();
+      image.onerror = () => reject(new Error('invalid-image'));
+      image.onload = () => {
+        try {
+          const scale = Math.min(
+            1,
+            1920 / Math.max(image.naturalWidth, image.naturalHeight)
+          );
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('image-processing-failed'));
+            return;
+          }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/webp', 0.82));
+        } catch (error) {
+          reject(error);
+        }
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 type LauncherKey =
   | 'none'
@@ -401,6 +516,10 @@ export const RightAIChatPanel: React.FC = () => {
   const [provider, setProvider] = useState<ExtendedAIProvider>('chatgpt');
   const [settings, setSettings] = useState<AISettings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
+  const [background, setBackground] =
+    useState<WorkspaceBackground>(DEFAULT_BACKGROUND);
+  const [showBackgroundSettings, setShowBackgroundSettings] = useState(false);
+  const [backgroundError, setBackgroundError] = useState<string | null>(null);
   const [showRawKeys, setShowRawKeys] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -427,6 +546,11 @@ export const RightAIChatPanel: React.FC = () => {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
+        }
+        const savedBackground = localStorage.getItem(BACKGROUND_STORAGE_KEY);
+        if (savedBackground) {
+          const parsed = parseWorkspaceBackground(JSON.parse(savedBackground));
+          if (parsed) setBackground(parsed);
         }
       } catch {}
     });
@@ -460,6 +584,56 @@ export const RightAIChatPanel: React.FC = () => {
 
   const activePresets = QUICK_PRESETS.filter((p) => p.category === presetTab);
 
+  const saveBackground = (next: WorkspaceBackground) => {
+    setBackground(next);
+    setBackgroundError(null);
+    try {
+      localStorage.setItem(BACKGROUND_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      setBackgroundError(
+        t(
+          '背景を保存できませんでした。画像サイズを小さくして再度お試しください。',
+          'Could not save the background. Try a smaller image.'
+        )
+      );
+    }
+  };
+
+  const handleBackgroundUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const extensionAllowed = /\.(?:jpe?g|png|webp)$/i.test(file.name);
+    if (
+      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) &&
+      !extensionAllowed
+    ) {
+      setBackgroundError(
+        t('JPG・PNG・WebP形式の画像を選択してください。', 'Choose a JPG, PNG, or WebP image.')
+      );
+      return;
+    }
+    setBackgroundError(null);
+    void optimizeBackgroundImage(file)
+      .then((image) =>
+        saveBackground({
+          ...background,
+          preset: 'custom',
+          image,
+        })
+      )
+      .catch(() =>
+        setBackgroundError(
+          t('画像を読み込めませんでした。別の画像をお試しください。', 'Could not load the image. Try another file.')
+        )
+      );
+  };
+
+  const selectedBackgroundPreset = BACKGROUND_PRESETS.find(
+    (preset) => preset.id === background.preset
+  );
+  const darkCanvas =
+    background.preset === 'midnight' || Boolean(background.image);
 
   const handleSaveSettings = () => {
     const cleaned: AISettings = {
@@ -655,13 +829,13 @@ export const RightAIChatPanel: React.FC = () => {
   };
 
   const renderGridPopup = (title: string, items: CatalogApp[], launch: (app: CatalogApp) => void, hold: (app: CatalogApp) => void, { appLabel, appGuide }: { appLabel: (app: CatalogApp) => string; appGuide: (app: CatalogApp) => string }, withSearch = false, emptyMessage = t('一致するサービスがありません', 'No matching services')) => (
-    <section aria-label={title} className="absolute top-full left-1/2 z-50 mt-1 flex max-h-[min(55dvh,22rem)] w-[calc(100%-1rem)] max-w-xs -translate-x-1/2 flex-col rounded-2xl border border-slate-700 bg-[#181c28] p-2 text-white shadow-2xl">
-      <div className="flex items-center justify-between px-1 pb-1 mb-1.5 border-b border-gray-700">
+    <section aria-label={title} className="absolute top-full left-1/2 z-50 mt-1 flex max-h-[min(55dvh,22rem)] w-[calc(100%-1rem)] max-w-xs -translate-x-1/2 flex-col rounded-2xl border border-[#d6bb82]/70 bg-slate-950/85 p-2 text-white shadow-2xl shadow-black/50 backdrop-blur-xl">
+      <div className="mb-1.5 flex items-center justify-between border-b border-[#c7aa72]/40 px-1 pb-1">
         <h3 className="min-w-0 truncate text-sm font-bold text-slate-100">{title}</h3>
         <button
           type="button"
           onClick={() => setOpenLauncher('none')}
-          className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-lg text-slate-200 hover:bg-white/10 hover:text-white"
+          className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-lg text-slate-200 hover:bg-white/10 hover:text-[#f2dfb6]"
           aria-label={t('閉じる', 'Close')}
         >
           ✕
@@ -674,7 +848,7 @@ export const RightAIChatPanel: React.FC = () => {
           value={googleSearch}
           onChange={(e) => setGoogleSearch(e.target.value)}
           placeholder={t('サービス名で検索...', 'Search services…')}
-          className="w-full mb-1.5 px-2 py-1 rounded-lg bg-gray-800 border border-gray-700 text-[16px] text-white placeholder-gray-400 focus:outline-none focus:border-blue-400"
+          className="mb-1.5 w-full rounded-lg border border-slate-600 bg-slate-900/90 px-2 py-1 text-[16px] text-white placeholder-slate-400 focus:border-[#d6bb82] focus:outline-none"
         />
       )}
 
@@ -689,7 +863,7 @@ export const RightAIChatPanel: React.FC = () => {
               }}
               onHold={() => hold(item)}
               guide={appGuide(item)}
-              className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center hover:bg-white/10"
+              className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-[#c7aa72]/20 bg-slate-800/75 px-2 py-2 text-center text-slate-100 transition hover:border-[#d6bb82]/70 hover:bg-slate-700/90"
             >
               <LauncherAppBadge app={item} label={appLabel(item)} />
               <span className="w-full break-words text-xs leading-tight text-slate-100 line-clamp-2">
@@ -698,7 +872,7 @@ export const RightAIChatPanel: React.FC = () => {
             </HoldButton>
           ))
         ) : (
-          <div className="col-span-3 py-5 text-center text-xs text-gray-400">
+          <div className="col-span-3 py-5 text-center text-xs text-slate-300">
             {emptyMessage}
           </div>
         )}
@@ -724,11 +898,38 @@ export const RightAIChatPanel: React.FC = () => {
     <div
       lang={language}
       onPaste={handlePastePhoto}
-      className="w-full h-full min-h-0 overflow-y-scroll overflow-x-hidden touch-pan-y bg-white text-slate-900"
+      style={{
+        backgroundColor: background.image ? '#0f172a' : background.color,
+        backgroundImage: background.image
+          ? undefined
+          : selectedBackgroundPreset?.gradient,
+      }}
+      className={`relative isolate h-full min-h-0 w-full touch-pan-y overflow-x-hidden overflow-y-scroll ${
+        darkCanvas ? 'text-slate-100' : 'text-slate-900'
+      }`}
     >
-      <div className="min-h-[calc(100%+1px)] flex flex-col">
+      {background.image && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center bg-no-repeat"
+            style={{
+              backgroundImage: `url("${background.image}")`,
+              filter: `brightness(${background.brightness})`,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0"
+            style={{
+              backgroundColor: `rgba(15, 23, 42, ${background.overlay})`,
+            }}
+          />
+        </>
+      )}
+      <div className="relative z-10 flex min-h-[calc(100%+1px)] flex-col">
         {/* 1段目：内部チャットモデル切替と設定 */}
-        <div className="flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 bg-slate-100 border-b border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-white/40 bg-white/70 px-1.5 py-1 backdrop-blur-md">
           <div className="flex items-center gap-0.5 bg-slate-200/80 p-0.5 rounded-lg flex-wrap">
             {providerTabs.map((tab) => (
               <button
@@ -769,6 +970,16 @@ export const RightAIChatPanel: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-expanded={showBackgroundSettings}
+              onClick={() =>
+                setShowBackgroundSettings((current) => !current)
+              }
+              className={`${launcherButtonSize} shrink-0 rounded-md border border-[#b99a61]/70 bg-[#fffaf0]/90 text-sm font-bold text-slate-800 shadow-sm transition hover:bg-[#f5e9d1]`}
+            >
+              🎨 {t('背景', 'Background')}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSettings(!showSettings)}
               className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold border transition shrink-0 ${
                 showSettings
@@ -781,11 +992,153 @@ export const RightAIChatPanel: React.FC = () => {
           </div>
         </div>
 
+        {showBackgroundSettings && (
+          <section
+            aria-label={t('背景のカスタマイズ', 'Customize background')}
+            className="mx-2 my-2 space-y-3 rounded-2xl border border-[#c7aa72]/60 bg-white/90 p-3 text-slate-800 shadow-xl backdrop-blur-xl sm:mx-3 sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold">
+                {t('背景のカスタマイズ', 'Customize background')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowBackgroundSettings(false)}
+                className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-200"
+              >
+                {t('閉じる', 'Close')}
+              </button>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold">
+                {t('プリセット', 'Presets')}
+              </legend>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {BACKGROUND_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={
+                      background.preset === preset.id && !background.image
+                    }
+                    onClick={() =>
+                      saveBackground({
+                        ...background,
+                        preset: preset.id,
+                        color: preset.color,
+                        image: null,
+                      })
+                    }
+                    className={`min-h-16 rounded-xl border px-2 py-2 text-left text-xs font-semibold shadow-sm transition hover:-translate-y-0.5 ${
+                      background.preset === preset.id && !background.image
+                        ? 'border-[#a88950] ring-2 ring-[#c7aa72]/70'
+                        : 'border-slate-300'
+                    }`}
+                    style={{ backgroundImage: preset.gradient }}
+                  >
+                    <span className="text-slate-800">
+                      {t(preset.label, preset.labelEn)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                {t('好きな色', 'Custom color')}
+                <input
+                  type="color"
+                  value={background.color}
+                  aria-label={t('背景色を選ぶ', 'Choose background color')}
+                  onChange={(event) =>
+                    saveBackground({
+                      ...background,
+                      preset: 'custom',
+                      color: event.currentTarget.value,
+                      image: null,
+                    })
+                  }
+                  className="size-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                />
+              </label>
+              <label className="inline-flex min-h-10 cursor-pointer items-center rounded-lg border border-[#b99a61]/70 bg-[#fffaf0] px-3 text-sm font-semibold text-slate-800 hover:bg-[#f5e9d1]">
+                {t('画像をアップロード', 'Upload an image')}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  onChange={handleBackgroundUpload}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            {background.image && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-sm font-medium">
+                  <span className="flex justify-between gap-2">
+                    {t('画像の明るさ', 'Image brightness')}
+                    <span>{Math.round(background.brightness * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1.5"
+                    step="0.05"
+                    value={background.brightness}
+                    onChange={(event) =>
+                      saveBackground({
+                        ...background,
+                        brightness: Number(event.currentTarget.value),
+                      })
+                    }
+                    className="w-full accent-[#a88950]"
+                  />
+                </label>
+                <label className="space-y-1 text-sm font-medium">
+                  <span className="flex justify-between gap-2">
+                    {t('文字用オーバーレイ', 'Readability overlay')}
+                    <span>{Math.round(background.overlay * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="0.65"
+                    step="0.05"
+                    value={background.overlay}
+                    onChange={(event) =>
+                      saveBackground({
+                        ...background,
+                        overlay: Number(event.currentTarget.value),
+                      })
+                    }
+                    className="w-full accent-[#a88950]"
+                  />
+                </label>
+              </div>
+            )}
+
+            {backgroundError && (
+              <p role="alert" className="text-sm font-medium text-red-700">
+                {backgroundError}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => saveBackground(DEFAULT_BACKGROUND)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              {t('初期状態にリセット', 'Reset to default')}
+            </button>
+          </section>
+        )}
+
         <RightPanelAppCatalog loadCatalog={loadPopularApps} language={language} os={os} presets={LAUNCHER_PRESETS} onFolderOpen={(open) => setOpenLauncher(open ? 'folder' : 'none')} onUnfiledOpen={() => toggleLauncher('unfiled')}>
           {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
             <div
               ref={launcherBarRef}
-              className="relative px-1.5 py-1 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 flex-wrap text-sm"
+              className="relative flex flex-wrap items-center gap-1.5 border-b border-white/40 bg-white/60 px-1.5 py-1 text-sm backdrop-blur-md"
             >
               {popular.length > 0 && (
                 <GuideButton guide={t('タップでカテゴリのアプリを表示', 'Tap to show apps in this category')}
