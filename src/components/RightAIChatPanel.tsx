@@ -68,6 +68,7 @@ const BACKGROUND_STORAGE_KEY = 'ai_workspace_background_v1';
 const FOLDER_THEME_STORAGE_KEY = 'ai_workspace_folder_themes_v1';
 
 type BackgroundPresetId = 'white' | 'latte' | 'midnight' | 'mint' | 'custom';
+type FolderAreaMode = 'transparent' | 'dark' | 'light' | 'custom';
 
 interface WorkspaceBackground {
   preset: BackgroundPresetId;
@@ -75,6 +76,8 @@ interface WorkspaceBackground {
   image: string | null;
   brightness: number;
   overlay: number;
+  folderAreaMode: FolderAreaMode;
+  folderAreaColor: string;
 }
 
 const BACKGROUND_PRESETS = [
@@ -114,7 +117,39 @@ const DEFAULT_BACKGROUND: WorkspaceBackground = {
   image: null,
   brightness: 1,
   overlay: 0.28,
+  folderAreaMode: 'transparent',
+  folderAreaColor: '#ffffff',
 };
+
+const FOLDER_AREA_OPTIONS: {
+  id: FolderAreaMode;
+  label: string;
+  labelEn: string;
+  background?: string;
+}[] = [
+  {
+    id: 'transparent',
+    label: '全体と一体化（透明）',
+    labelEn: 'Unified (transparent)',
+  },
+  {
+    id: 'dark',
+    label: '半透明ダーク',
+    labelEn: 'Translucent dark',
+    background: 'rgba(15, 23, 42, 0.82)',
+  },
+  {
+    id: 'light',
+    label: '半透明ホワイト',
+    labelEn: 'Translucent white',
+    background: 'rgba(255, 255, 255, 0.84)',
+  },
+  {
+    id: 'custom',
+    label: 'カスタム色',
+    labelEn: 'Custom color',
+  },
+];
 
 interface LauncherItem {
   name: string;
@@ -150,6 +185,17 @@ function parseWorkspaceBackground(value: unknown): WorkspaceBackground | null {
     image: saved.image ?? null,
     brightness: Math.max(0.5, Math.min(1.5, saved.brightness)),
     overlay: Math.max(0, Math.min(0.65, saved.overlay)),
+    folderAreaMode:
+      saved.folderAreaMode === 'dark' ||
+      saved.folderAreaMode === 'light' ||
+      saved.folderAreaMode === 'custom'
+        ? saved.folderAreaMode
+        : 'transparent',
+    folderAreaColor:
+      typeof saved.folderAreaColor === 'string' &&
+      /^#[\da-f]{6}$/i.test(saved.folderAreaColor)
+        ? saved.folderAreaColor
+        : '#ffffff',
   };
 }
 
@@ -688,6 +734,18 @@ export const RightAIChatPanel: React.FC = () => {
   );
   const darkCanvas =
     background.preset === 'midnight' || Boolean(background.image);
+  const folderAreaBackground =
+    background.folderAreaMode === 'dark'
+      ? 'rgba(15, 23, 42, 0.82)'
+      : background.folderAreaMode === 'light'
+        ? 'rgba(255, 255, 255, 0.84)'
+        : background.folderAreaMode === 'custom'
+          ? `${background.folderAreaColor}cc`
+          : undefined;
+  const folderAreaSurfaceClass =
+    background.folderAreaMode === 'transparent'
+      ? 'border-transparent bg-transparent shadow-none backdrop-blur-none'
+      : 'border-white/40 shadow-sm backdrop-blur-md';
   const editingColors = editingFolderTheme
     ? folderColorsFor(folderThemeSettings, editingFolderTheme.key)
     : null;
@@ -1016,7 +1074,10 @@ export const RightAIChatPanel: React.FC = () => {
       )}
       <div className="relative z-10 flex min-h-[calc(100%+1px)] flex-col">
         {/* 1段目：内部チャットモデル切替と設定 */}
-        <div className="flex flex-wrap items-center justify-between gap-1 border-b border-white/60 bg-white/95 px-1.5 py-1 text-slate-900 shadow-sm backdrop-blur-md">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-1 border-b ${folderAreaSurfaceClass} px-1.5 py-1 text-slate-900`}
+          style={{ backgroundColor: folderAreaBackground }}
+        >
           <div className="flex items-center gap-0.5 bg-slate-200/80 p-0.5 rounded-lg flex-wrap">
             {providerTabs.map((tab) => (
               <button
@@ -1051,7 +1112,7 @@ export const RightAIChatPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setMessages([])}
-              className="px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] text-slate-600 hover:bg-slate-200 shrink-0"
+              className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 shadow-sm hover:bg-slate-100 sm:text-[11px]"
             >
               {t('クリア', 'Clear')}
             </button>
@@ -1161,6 +1222,70 @@ export const RightAIChatPanel: React.FC = () => {
               </label>
             </div>
 
+            <fieldset className="space-y-2 border-t border-slate-200 pt-3">
+              <legend className="text-sm font-bold">
+                {t('フォルダエリアの背景', 'Folder area background')}
+              </legend>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {FOLDER_AREA_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={background.folderAreaMode === option.id}
+                    onClick={() =>
+                      saveBackground({
+                        ...background,
+                        folderAreaMode: option.id,
+                      })
+                    }
+                    className={`min-h-12 rounded-xl border border-slate-300 px-2 py-2 text-xs font-semibold text-slate-800 shadow-sm transition ${
+                      background.folderAreaMode === option.id
+                        ? 'border-[#a88950] ring-2 ring-[#c7aa72]/70'
+                        : ''
+                    }`}
+                    style={{
+                      backgroundColor:
+                        option.id === 'custom'
+                          ? `${background.folderAreaColor}cc`
+                          : option.background,
+                      color:
+                        option.id === 'dark'
+                          ? '#ffffff'
+                          : option.id === 'custom'
+                            ? contrastFolderText(background.folderAreaColor)
+                            : '#172033',
+                      backgroundImage:
+                        option.id === 'transparent'
+                          ? 'linear-gradient(135deg, #f8fafc 48%, #cbd5e1 49%, #cbd5e1 52%, #f8fafc 53%)'
+                          : undefined,
+                    }}
+                  >
+                    {t(option.label, option.labelEn)}
+                  </button>
+                ))}
+              </div>
+              {background.folderAreaMode === 'custom' && (
+                <label className="flex items-center gap-2 text-sm font-semibold">
+                  {t('フォルダエリアの色', 'Folder area color')}
+                  <input
+                    type="color"
+                    value={background.folderAreaColor}
+                    onChange={(event) =>
+                      saveBackground({
+                        ...background,
+                        folderAreaColor: event.currentTarget.value,
+                      })
+                    }
+                    aria-label={t(
+                      'フォルダエリアの色を選ぶ',
+                      'Choose folder area color'
+                    )}
+                    className="size-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+                  />
+                </label>
+              )}
+            </fieldset>
+
             {background.image && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-sm font-medium">
@@ -1207,11 +1332,11 @@ export const RightAIChatPanel: React.FC = () => {
             )}
 
             <section
-              aria-label={t('フォルダの色テーマ', 'Folder color themes')}
+              aria-label={t('フォルダボタンの色', 'Folder button colors')}
               className="space-y-2 border-t border-slate-200 pt-3"
             >
               <h3 className="text-sm font-bold">
-                📁 {t('フォルダの色テーマ', 'Folder color themes')}
+                📁 {t('フォルダボタンの色', 'Folder button colors')}
               </h3>
               <p className="text-xs text-slate-600">
                 {t(
@@ -1366,7 +1491,8 @@ export const RightAIChatPanel: React.FC = () => {
           {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
             <div
               ref={launcherBarRef}
-              className="relative flex flex-wrap items-center gap-1.5 border-b border-white/60 bg-white/95 px-1.5 py-1 text-sm text-slate-900 shadow-sm backdrop-blur-md"
+              className={`relative flex flex-wrap items-center gap-1.5 border-b ${folderAreaSurfaceClass} px-1.5 py-1 text-sm text-slate-900`}
+              style={{ backgroundColor: folderAreaBackground }}
             >
               {popular.length > 0 && (
                 renderPresetLauncher('popular', '⭐', t('よく使う', 'Favorites'))
