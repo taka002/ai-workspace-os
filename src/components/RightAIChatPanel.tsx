@@ -18,8 +18,8 @@ import type {
   FolderColors,
   FolderThemeSettings,
 } from '@/utils/folderThemes';
-import { GuideButton } from './RightPanelGuideButton';
 import { LauncherAppBadge } from './RightPanelIcons';
+import WorkspaceMemo from './WorkspaceMemo';
 
 const loadPopularApps = () => import('@/data/popularApps').then((module) => module.popularApps);
 
@@ -573,10 +573,12 @@ export const RightAIChatPanel: React.FC = () => {
   };
   const [provider, setProvider] = useState<ExtendedAIProvider>('chatgpt');
   const [settings, setSettings] = useState<AISettings>(DEFAULT_SETTINGS);
-  const [showSettings, setShowSettings] = useState(false);
+  const [showConnectionSettings, setShowConnectionSettings] = useState(false);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [showMemoModal, setShowMemoModal] = useState(false);
   const [background, setBackground] =
     useState<WorkspaceBackground>(DEFAULT_BACKGROUND);
-  const [showBackgroundSettings, setShowBackgroundSettings] = useState(false);
+  const [showDisplaySettings, setShowDisplaySettings] = useState(false);
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
   const [folderThemeSettings, setFolderThemeSettings] =
     useState<FolderThemeSettings>(DEFAULT_FOLDER_THEME_SETTINGS);
@@ -695,7 +697,7 @@ export const RightAIChatPanel: React.FC = () => {
 
   const editFolderColors = (key: string, label: string) => {
     setEditingFolderTheme({ key, label });
-    setShowBackgroundSettings(true);
+    setShowDisplaySettings(true);
     setOpenLauncher('none');
   };
 
@@ -744,8 +746,8 @@ export const RightAIChatPanel: React.FC = () => {
           : undefined;
   const folderAreaSurfaceClass =
     background.folderAreaMode === 'transparent'
-      ? 'border-transparent bg-transparent shadow-none backdrop-blur-none'
-      : 'border-white/40 shadow-sm backdrop-blur-md';
+      ? 'bg-transparent shadow-none backdrop-blur-none'
+      : 'shadow-sm backdrop-blur-md';
   const editingColors = editingFolderTheme
     ? folderColorsFor(folderThemeSettings, editingFolderTheme.key)
     : null;
@@ -764,7 +766,7 @@ export const RightAIChatPanel: React.FC = () => {
     setSavedNotice(true);
     setTimeout(() => {
       setSavedNotice(false);
-      setShowSettings(false);
+      setShowConnectionSettings(false);
     }, 800);
   };
 
@@ -1049,7 +1051,7 @@ export const RightAIChatPanel: React.FC = () => {
           ? undefined
           : selectedBackgroundPreset?.gradient,
       }}
-      className={`relative isolate h-full min-h-0 w-full touch-pan-y overflow-x-hidden overflow-y-scroll ${
+      className={`relative isolate min-h-dvh w-full overflow-x-clip ${
         darkCanvas ? 'text-slate-100' : 'text-slate-900'
       }`}
     >
@@ -1072,75 +1074,116 @@ export const RightAIChatPanel: React.FC = () => {
           />
         </>
       )}
-      <div className="relative z-10 flex min-h-[calc(100%+1px)] flex-col">
-        {/* 1段目：内部チャットモデル切替と設定 */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-1 border-b ${folderAreaSurfaceClass} px-1.5 py-1 text-slate-900`}
-          style={{ backgroundColor: folderAreaBackground }}
-        >
-          <div className="flex items-center gap-0.5 bg-slate-200/80 p-0.5 rounded-lg flex-wrap">
-            {providerTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setProvider(tab.id)}
-                className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold transition shrink-0 ${
-                  provider === tab.id ? `${tab.color} shadow-sm` : 'text-slate-600 hover:bg-slate-300/60'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+      <div className="relative z-10 flex min-h-dvh flex-col">
+        <div className="space-y-2 px-2 py-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setShowTemplateModal(true)}
+              className="min-h-12 rounded-xl border border-[#c7aa72]/70 bg-slate-950/95 px-4 py-2.5 text-sm font-bold text-slate-100 shadow-lg transition hover:bg-slate-800"
+            >
+              📋 {t('テンプレート', 'Templates')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMemoModal(true)}
+              className="min-h-12 rounded-xl border border-[#c7aa72]/70 bg-slate-950/95 px-4 py-2.5 text-sm font-bold text-slate-100 shadow-lg transition hover:bg-slate-800"
+            >
+              📝 {t('メモ', 'Notes')}
+            </button>
+            <button
+              type="button"
+              aria-expanded={showDisplaySettings}
+              onClick={() => setShowDisplaySettings(true)}
+              className="min-h-12 rounded-xl border border-[#c7aa72]/70 bg-slate-950/95 px-4 py-2.5 text-sm font-bold text-slate-100 shadow-lg transition hover:bg-slate-800"
+            >
+              ⚙️ {t('表示・設定', 'Display & settings')}
+            </button>
+            <button
+              type="button"
+              aria-expanded={showConnectionSettings}
+              onClick={() => setShowConnectionSettings(true)}
+              className="min-h-12 rounded-xl border border-[#c7aa72]/70 bg-slate-950/95 px-4 py-2.5 text-sm font-bold text-slate-100 shadow-lg transition hover:bg-slate-800"
+            >
+              🔑 {t('接続設定', 'Connection settings')}
+            </button>
           </div>
-
-          <div className="flex items-center gap-1 flex-wrap pr-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {providerTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={provider === tab.id}
+                  onClick={() => setProvider(tab.id)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    provider === tab.id
+                      ? `${tab.color} shadow-sm`
+                      : 'border border-white/40 bg-white/80 text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             {os && (
-              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-bold text-sky-900" aria-label={t(`現在のOS: ${os}`, `Current OS: ${os}`)}>
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-900" aria-label={t(`現在のOS: ${os}`, `Current OS: ${os}`)}>
                 {os}
               </span>
             )}
-            <button
-              type="button"
-              onClick={toggleLanguage}
-              aria-label={t('英語表示に切り替え', 'Switch to Japanese')}
-              className={`${launcherButtonSize} rounded-md border border-slate-300 bg-white font-bold text-sm hover:bg-slate-100`}
-            >
-              🌐 <span className={language === 'ja' ? 'underline' : ''}>JP</span>
-              {' / '}
-              <span className={language === 'en' ? 'underline' : ''}>EN</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMessages([])}
-              className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 shadow-sm hover:bg-slate-100 sm:text-[11px]"
-            >
-              {t('クリア', 'Clear')}
-            </button>
-            <button
-              type="button"
-              aria-expanded={showBackgroundSettings}
-              onClick={() =>
-                setShowBackgroundSettings((current) => !current)
-              }
-              className={`${launcherButtonSize} shrink-0 rounded-md border border-[#b99a61]/70 bg-[#fffaf0]/90 text-sm font-bold text-slate-800 shadow-sm transition hover:bg-[#f5e9d1]`}
-            >
-              🎨 {t('背景', 'Background')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSettings(!showSettings)}
-              className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold border transition shrink-0 ${
-                showSettings
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {t('🔑 接続設定', '🔑 Connection settings')}
-            </button>
           </div>
         </div>
 
-        {showBackgroundSettings && (
+        {showDisplaySettings && (
+          <div
+            className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-slate-950/65 px-2 py-4 backdrop-blur-sm sm:px-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget)
+                setShowDisplaySettings(false);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workspace-display-settings-title"
+              className="my-2 flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#d6bb82]/70 bg-slate-950/95 text-slate-100 shadow-2xl shadow-black/50 backdrop-blur-xl"
+            >
+              <header className="flex items-center justify-between gap-3 border-b border-[#c7aa72]/35 px-4 py-3">
+                <h2 id="workspace-display-settings-title" className="font-bold">
+                  ⚙️ {t('表示・設定', 'Display & settings')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowDisplaySettings(false)}
+                  className="rounded-xl border border-[#c7aa72]/55 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-700"
+                >
+                  {t('閉じる', 'Close')}
+                </button>
+              </header>
+              <div className="overflow-y-auto p-3 sm:p-4">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleLanguage}
+                    className="rounded-xl border border-[#c7aa72]/55 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-100"
+                  >
+                    🌐 {language === 'ja' ? 'JP → EN' : 'EN → JP'}
+                  </button>
+                  <span className="rounded-xl border border-white/15 bg-slate-900 px-4 py-2.5 text-sm text-slate-300">
+                    🔊 {t('音声出力はこの単体版では未対応', 'Voice output is not available in this standalone edition')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessages([]);
+                      setErrorMsg(null);
+                      setPhoto(null);
+                    }}
+                    className="rounded-xl border border-[#c7aa72]/55 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-100"
+                  >
+                    🧹 {t('画面をクリア', 'Clear screen')}
+                  </button>
+                </div>
           <section
             aria-label={t('背景のカスタマイズ', 'Customize background')}
             className="mx-2 my-2 space-y-3 rounded-2xl border border-[#c7aa72]/60 bg-white/90 p-3 text-slate-800 shadow-xl backdrop-blur-xl sm:mx-3 sm:p-4"
@@ -1151,7 +1194,7 @@ export const RightAIChatPanel: React.FC = () => {
               </h2>
               <button
                 type="button"
-                onClick={() => setShowBackgroundSettings(false)}
+                onClick={() => setShowDisplaySettings(false)}
                 className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-200"
               >
                 {t('閉じる', 'Close')}
@@ -1476,6 +1519,9 @@ export const RightAIChatPanel: React.FC = () => {
               {t('初期状態にリセット', 'Reset to default')}
             </button>
           </section>
+              </div>
+            </section>
+          </div>
         )}
 
         <RightPanelAppCatalog
@@ -1491,7 +1537,7 @@ export const RightAIChatPanel: React.FC = () => {
           {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
             <div
               ref={launcherBarRef}
-              className={`relative flex flex-wrap items-center gap-1.5 border-b ${folderAreaSurfaceClass} px-1.5 py-1 text-sm text-slate-900`}
+              className={`relative flex flex-wrap items-center gap-1.5 ${folderAreaSurfaceClass} px-1.5 py-1 text-sm text-slate-900`}
               style={{ backgroundColor: folderAreaBackground }}
             >
               {popular.length > 0 && (
@@ -1532,9 +1578,115 @@ export const RightAIChatPanel: React.FC = () => {
           )}
         </RightPanelAppCatalog>
 
+        {showTemplateModal && (
+          <div
+            className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-slate-950/65 px-2 py-4 backdrop-blur-sm sm:px-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget)
+                setShowTemplateModal(false);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workspace-templates-title"
+              className="my-2 w-full max-w-3xl rounded-2xl border border-[#d6bb82]/70 bg-slate-950/95 p-4 text-slate-100 shadow-2xl shadow-black/50"
+            >
+              <header className="mb-4 flex items-center justify-between gap-3 border-b border-[#c7aa72]/35 pb-3">
+                <h2 id="workspace-templates-title" className="font-bold">
+                  📋 {t('テンプレート', 'Templates')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplateModal(false)}
+                  className="rounded-xl border border-[#c7aa72]/55 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-700"
+                >
+                  {t('閉じる', 'Close')}
+                </button>
+              </header>
+              <p className="mb-3 text-center text-sm text-slate-200">
+                {t(
+                  'お仕事も、暮らしも、1画面で完結',
+                  'Work and everyday tasks in one place'
+                )}
+              </p>
+              <div className="mb-3 flex flex-wrap justify-center gap-2">
+                {presetCategoryTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={presetTab === tab.id}
+                    onClick={() => setPresetTab(tab.id)}
+                    className={`rounded-xl border border-[#c7aa72]/45 px-3 py-2 text-sm font-bold transition ${
+                      presetTab === tab.id
+                        ? 'bg-[#c7aa72] text-slate-950'
+                        : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {activePresets.map((preset) => (
+                  <button
+                    key={t(preset.label, preset.labelEn)}
+                    type="button"
+                    onClick={() => {
+                      applyPreset(preset.prompt);
+                      setShowTemplateModal(false);
+                    }}
+                    className="flex min-h-24 flex-col justify-center gap-1 rounded-xl border border-[#c7aa72]/30 bg-slate-800/90 p-3 text-left transition hover:border-[#d6bb82] hover:bg-slate-700"
+                  >
+                    <span className="text-sm font-bold text-white">
+                      {t(preset.label, preset.labelEn)}
+                    </span>
+                    <span className="text-xs text-slate-300">
+                      {t(preset.desc, preset.descEn)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {showMemoModal && (
+          <WorkspaceMemo
+            language={language}
+            onClose={() => setShowMemoModal(false)}
+          />
+        )}
+
         {/* APIキー設定パネル */}
-        {showSettings && (
-          <div className="p-2 bg-slate-50 border-b border-slate-300 space-y-2 text-xs">
+        {showConnectionSettings && (
+          <div
+            className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-slate-950/65 px-2 py-4 backdrop-blur-sm sm:px-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget)
+                setShowConnectionSettings(false);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="workspace-connection-title"
+              className="my-2 flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#d6bb82]/70 bg-slate-950/95 text-slate-100 shadow-2xl shadow-black/50"
+            >
+              <header className="flex items-center justify-between gap-3 border-b border-[#c7aa72]/35 px-4 py-3">
+                <h2 id="workspace-connection-title" className="font-bold">
+                  🔑 {t('接続設定', 'Connection settings')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowConnectionSettings(false)}
+                  className="rounded-xl border border-[#c7aa72]/55 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-700"
+                >
+                  {t('閉じる', 'Close')}
+                </button>
+              </header>
+              <div className="overflow-y-auto p-3">
+          <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-1.5 flex-wrap">
               <div className="font-bold text-xs text-slate-800">
                 {t('APIキー・モデル設定（1つ入力でOK）', 'API keys and models (one key is enough)')}
@@ -1713,66 +1865,12 @@ export const RightAIChatPanel: React.FC = () => {
               </button>
             </div>
           </div>
+              </div>
+            </section>
+          </div>
         )}
 
-        {/* チャット履歴・初期ウェルカム画面 */}
         <div className="flex-1 px-2 py-2 space-y-2.5">
-          {messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center text-center px-0.5 py-1 space-y-2">
-              <div className="max-w-lg space-y-0.5 rounded-2xl border border-[#c7aa72]/50 bg-white/95 px-3 py-2 shadow-lg shadow-slate-900/10 backdrop-blur-md">
-                <div className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                  {t('お仕事も、暮らしも、1画面で完結', 'Work and everyday tasks in one place')}
-                </div>
-                <h2 className="text-xs sm:text-base font-extrabold text-slate-800 leading-snug">
-                  {t('検索タブだらけの毎日を卒業。', 'Spend less time switching between tabs.')}
-                  <br />
-                  {t('仕事のAIも、暮らしの便利も、相棒も1画面に。', 'Keep AI, daily tools and notes within reach.')}
-                </h2>
-              </div>
-
-              {/* カテゴリ切替タブ */}
-              <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 border border-slate-200 flex-wrap justify-center">
-                {presetCategoryTabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setPresetTab(tab.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition shrink-0 ${
-                      presetTab === tab.id
-                        ? tab.activeClass
-                        : 'text-slate-600 hover:bg-slate-200/70'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* 選択中カテゴリの6カード */}
-              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-left">
-                {activePresets.map((preset) => (
-                  <button
-                    key={t(preset.label, preset.labelEn)}
-                    type="button"
-                    onClick={() => applyPreset(preset.prompt)}
-                    className="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 transition flex flex-col justify-center gap-0.5 group"
-                  >
-                    <span className="text-[11px] sm:text-xs font-bold text-slate-800 group-hover:text-emerald-800">
-                      {t(preset.label, preset.labelEn)}
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {t(preset.desc, preset.descEn)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              <p className="text-[10px] text-slate-400 px-1">
-                {t('カードを押すと入力欄にテンプレが入ります。回答後はメモ・Gmail・Outlookへ連携。', 'Choose a template to fill the message box. Send the reply to Notes, Gmail or Outlook.')}
-              </p>
-            </div>
-          )}
-
           {messages.map((m, i) => (
             <div key={i} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
               {m.role === 'assistant' && m.provider && (
@@ -1859,7 +1957,7 @@ export const RightAIChatPanel: React.FC = () => {
         </div>
 
         {photo && (
-          <div className="px-2.5 py-1.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between text-xs">
+          <div className="mx-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs text-amber-900 shadow-sm">
             <div className="flex items-center gap-2">
               <img src={photo} alt={t('選択写真', 'Selected photo')} className="h-8 w-8 rounded object-cover border shrink-0" />
               <span className="text-amber-900 font-medium text-[11px]">{t('写真を添付中', 'Photo attached')}</span>
@@ -1874,34 +1972,7 @@ export const RightAIChatPanel: React.FC = () => {
           </div>
         )}
 
-        {/* 入力欄の上：カテゴリ切替つき定型チップバー（横スクロールバー維持） */}
-        <div className="px-1.5 pt-1 pb-1 border-t border-slate-100 bg-slate-50/80 flex items-center gap-1 overflow-x-auto touch-pan-x text-[10px]">
-          <button
-            type="button"
-            onClick={() =>
-              setPresetTab((prev) =>
-                prev === 'work' ? 'life' : prev === 'life' ? 'care' : 'work'
-              )
-            }
-            className="px-1.5 py-0.5 rounded-full bg-slate-800 text-white font-bold shrink-0"
-            title={t('クリックで定型カテゴリを切替', 'Switch template category')}
-          >
-            {presetTab === 'work' ? t('💼 仕事▾', '💼 Work ▾') : presetTab === 'life' ? t('🏡 家事育児▾', '🏡 Home ▾') : t('🌿 整理▾', '🌿 Planning ▾')}
-          </button>
-          {activePresets.map((preset) => (
-            <button
-              key={t(preset.label, preset.labelEn)}
-              type="button"
-              onClick={() => applyPreset(preset.prompt)}
-              className="px-1.5 py-0.5 rounded-full bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 font-medium shrink-0 transition"
-            >
-              {t(preset.label, preset.labelEn)}
-            </button>
-          ))}
-        </div>
-
-        {/* 下部入力バー */}
-        <div className="p-1.5 pb-6 sm:p-2 bg-white flex items-center gap-1">
+        <div className="flex items-center gap-1 p-1.5 pb-6 sm:p-2">
           <label className="cursor-pointer px-1.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[10px] sm:text-xs font-bold text-slate-700 shrink-0">
             {t('📷 写真', '📷 Photo')}
             <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
