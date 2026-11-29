@@ -409,6 +409,7 @@ export default function RightPanelAppCatalog({
   onEditFolderTheme,
   onFolderOpen,
   onUnfiledOpen,
+  editMode = false,
   children,
 }: {
   loadCatalog: () => Promise<readonly PopularApp[]>
@@ -419,6 +420,7 @@ export default function RightPanelAppCatalog({
   onEditFolderTheme: (key: string, label: string) => void
   onFolderOpen?: (open: boolean) => void
   onUnfiledOpen?: () => void
+  editMode?: boolean
   children: (
     controls: ReactNode,
     launcher: {
@@ -1502,81 +1504,127 @@ export default function RightPanelAppCatalog({
     )
   }
 
+  const tileLabelClass =
+    'w-full max-w-[88px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm'
+
   const controls = (
     <>
       {branch !== null && (
+        <div className="flex min-w-0 flex-col items-center gap-1">
+          <GuideButton
+            type="button"
+            aria-label={t('上のフォルダ', 'Parent folder')}
+            className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-white/40 bg-slate-800/90 text-2xl text-white shadow-md transition hover:bg-slate-700"
+            guide={t(
+              'タップで上のフォルダを表示',
+              'Tap to show the parent folder'
+            )}
+            onClick={() => select(branch)}
+          >
+            ⬆️
+          </GuideButton>
+          <span className={tileLabelClass}>{t('上のフォルダ', 'Parent')}</span>
+        </div>
+      )}
+      {[...tabs, ...childTabs].map((folder) => {
+        const colors = folderColorsFor(
+          folderThemeSettings,
+          `folder:${folder.id}`
+        )
+        return (
+          <div
+            key={folder.id}
+            className="flex min-w-0 flex-col items-center gap-1"
+          >
+            <HoldButton
+              selected={active?.id === folder.id}
+              style={colors}
+              className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border shadow-md transition hover:brightness-95"
+              guide={
+                editMode
+                  ? t(
+                      'タップして並び替え・削除などを選択',
+                      'Tap to reorder, delete, or manage this folder'
+                    )
+                  : t(
+                      'タップでフォルダを表示 / 長押しで操作メニュー',
+                      'Tap to show folder / Long-press for options'
+                    )
+              }
+              onPress={() =>
+                editMode ? actions(folder.id) : select(folder.id)
+              }
+              onHold={() => actions(folder.id)}
+            >
+              <span aria-hidden="true" className="text-2xl">
+                {folder.icon}
+              </span>
+              <span className="sr-only">{folder.name}</span>
+              {folder.items.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white shadow">
+                  {folder.items.length > 99 ? '99+' : folder.items.length}
+                </span>
+              )}
+            </HoldButton>
+            <span className={tileLabelClass} title={folder.name}>
+              {folder.name}
+            </span>
+          </div>
+        )
+      })}
+      <div className="flex min-w-0 flex-col items-center gap-1">
         <GuideButton
           type="button"
-          className={button}
+          aria-label={t('フォルダを追加', 'Add folder')}
+          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-3xl font-light text-white shadow-md transition hover:bg-slate-800"
           guide={t(
-            'タップで上のフォルダを表示',
-            'Tap to show the parent folder'
+            '名前と絵文字を選んでフォルダを作成',
+            'Create a folder with a name and emoji'
           )}
-          onClick={() => select(branch)}
+          onClick={() => open('folder')}
         >
-          {t('上のフォルダ', 'Parent folder')}
+          ＋
         </GuideButton>
-      )}
-      {[tabs, childTabs].map(
-        (group, index) =>
-          group.length > 0 && (
-            <div key={index} className="grid w-full grid-cols-3 gap-1">
-              {group.map((folder) => (
-                <HoldButton
-                  key={folder.id}
-                  selected={active?.id === folder.id}
-                  style={folderColorsFor(
-                    folderThemeSettings,
-                    `folder:${folder.id}`
-                  )}
-                  className={`${button} flex w-full items-center justify-center gap-1`}
-                  guide={t(
-                    'タップでフォルダを表示 / 長押しで操作メニュー',
-                    'Tap to show folder / Long-press for options'
-                  )}
-                  onPress={() => select(folder.id)}
-                  onHold={() => actions(folder.id)}
-                >
-                  {folder.icon} {folderCountLabel(folder)} <span aria-hidden="true">🎨</span>
-                </HoldButton>
-              ))}
-            </div>
-          )
-      )}
-      <GuideButton
-        type="button"
-        className={button}
-        guide={t(
-          '名前と絵文字を選んでフォルダを作成',
-          'Create a folder with a name and emoji'
-        )}
-        onClick={() => open('folder')}
-      >
-        {t('＋フォルダ', '+ Folder')}
-      </GuideButton>
-      <GuideButton
-        type="button"
-        className={button}
-        guide={t('アプリカタログを表示', 'Open the app catalog')}
-        onClick={() => open('catalog')}
-      >
-        {t('＋アプリ追加', '+ Add app')}
-      </GuideButton>
+        <span className={tileLabelClass}>{t('フォルダ追加', 'Add folder')}</span>
+      </div>
+      <div className="flex min-w-0 flex-col items-center gap-1">
+        <GuideButton
+          type="button"
+          aria-label={t('アプリを追加', 'Add app')}
+          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-2xl text-white shadow-md transition hover:bg-slate-800"
+          guide={t('アプリカタログを表示', 'Open the app catalog')}
+          onClick={() => open('catalog')}
+        >
+          ＋📱
+        </GuideButton>
+        <span className={tileLabelClass}>{t('アプリ追加', 'Add app')}</span>
+      </div>
       {data.unfiledItems.length > 0 && (
-        <GuideButton
-          type="button"
-          className={button}
-          guide={t(
-            '長押しでフォルダへ移動、または削除できます。',
-            'Long-press an app to move or delete it.'
-          )}
-          onClick={onUnfiledOpen}
-        >
-          ⚠️ {t('未分類アプリ', 'Unfiled apps')} ({data.unfiledItems.length})
-        </GuideButton>
+        <div className="flex min-w-0 flex-col items-center gap-1">
+          <GuideButton
+            type="button"
+            aria-label={t('未分類アプリ', 'Unfiled apps')}
+            className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-amber-200/70 bg-slate-900/75 text-2xl text-white shadow-md transition hover:bg-slate-800"
+            guide={t(
+              '長押しでフォルダへ移動、または削除できます。',
+              'Long-press an app to move or delete it.'
+            )}
+            onClick={onUnfiledOpen}
+          >
+            ⚠️
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white shadow">
+              {data.unfiledItems.length > 99
+                ? '99+'
+                : data.unfiledItems.length}
+            </span>
+          </GuideButton>
+          <span className={tileLabelClass}>
+            {t('未分類', 'Unfiled')}
+          </span>
+        </div>
       )}
       {storageError && (
-        <p role="alert" className="w-full text-sm text-red-700">
+        <p role="alert" className="col-span-full w-full text-sm text-red-700">
           {t(
             'ブラウザの保存領域にアクセスできませんでした。',
             'Browser storage is unavailable.'

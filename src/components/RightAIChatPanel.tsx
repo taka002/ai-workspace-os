@@ -158,8 +158,6 @@ interface LauncherItem {
   color: string;
 }
 
-const launcherButtonSize = 'min-h-[42px] px-3.5 py-2';
-
 function parseWorkspaceBackground(value: unknown): WorkspaceBackground | null {
   if (!value || typeof value !== 'object') return null;
   const saved = value as Partial<WorkspaceBackground>;
@@ -591,6 +589,7 @@ export const RightAIChatPanel: React.FC = () => {
   const [savedNotice, setSavedNotice] = useState(false);
 
   const [openLauncher, setOpenLauncher] = useState<LauncherKey>('none');
+  const [launcherEditMode, setLauncherEditMode] = useState(false);
   const [googleSearch, setGoogleSearch] = useState('');
   const [presetTab, setPresetTab] = useState<PresetCategory>('work');
 
@@ -603,7 +602,7 @@ export const RightAIChatPanel: React.FC = () => {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const launcherBarRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -1014,30 +1013,45 @@ export const RightAIChatPanel: React.FC = () => {
   const renderPresetLauncher = (
     key: Exclude<LauncherKey, 'none' | 'folder' | 'unfiled'>,
     icon: string,
-    label: string
+    label: string,
+    count: number
   ) => {
     const colors = folderColorsFor(folderThemeSettings, `preset:${key}`);
     return (
-      <HoldButton
+      <div
         key={key}
-        guide={t(
-          'タップで一覧を表示、長押しで色を変更',
-          'Tap to open / long-press to change colors'
-        )}
-        selected={openLauncher === key}
-        onPress={() => toggleLauncher(key)}
-        onHold={() => editFolderColors(`preset:${key}`, label)}
-        style={{
-          backgroundColor: colors.background,
-          color: colors.foreground,
-          borderColor: colors.foreground,
-        }}
-        className={`${launcherButtonSize} flex shrink-0 items-center gap-1 rounded-md border font-bold shadow-sm transition hover:brightness-95`}
+        className="flex min-w-0 flex-col items-center gap-1"
       >
-        <span>{icon}</span>
-        <span>{label}</span>
-        <span aria-hidden="true" className="ml-1 text-xs">🎨</span>
-      </HoldButton>
+        <HoldButton
+          guide={t(
+            'タップで一覧を表示、長押しで色を変更',
+            'Tap to open / long-press to change colors'
+          )}
+          selected={openLauncher === key}
+          onPress={() => toggleLauncher(key)}
+          onHold={() => editFolderColors(`preset:${key}`, label)}
+          style={{
+            backgroundColor: colors.background,
+            color: colors.foreground,
+            borderColor: colors.foreground,
+          }}
+          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border text-2xl shadow-md transition hover:brightness-95"
+        >
+          <span aria-hidden="true">{icon}</span>
+          <span className="sr-only">{label}</span>
+          {count > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white shadow">
+              {count > 99 ? '99+' : count}
+            </span>
+          )}
+        </HoldButton>
+        <span
+          className="w-full max-w-[88px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm"
+          title={label}
+        >
+          {label}
+        </span>
+      </div>
     );
   };
 
@@ -1533,29 +1547,100 @@ export const RightAIChatPanel: React.FC = () => {
           onEditFolderTheme={editFolderColors}
           onFolderOpen={(open) => setOpenLauncher(open ? 'folder' : 'none')}
           onUnfiledOpen={() => toggleLauncher('unfiled')}
+          editMode={launcherEditMode}
         >
           {(controls, { popular, presetApps, launch, holdApp, appLabel, appGuide, folderPopup, unfiledPopup }) => (
             <div
               ref={launcherBarRef}
-              className={`relative flex flex-wrap items-center gap-1.5 ${folderAreaSurfaceClass} px-1.5 py-1 text-sm text-slate-900`}
+              className={`relative ${folderAreaSurfaceClass} px-2 py-2 text-sm text-slate-900`}
               style={{ backgroundColor: folderAreaBackground }}
             >
-              {popular.length > 0 && (
-                renderPresetLauncher('popular', '⭐', t('よく使う', 'Favorites'))
-              )}
-              {openLauncher === 'popular' && renderGridPopup(t('⭐ よく使う', '⭐ Favorites'), popular, launch, (app) => holdApp(app, 'popular'), { appLabel, appGuide })}
-              {renderPresetLauncher('ai', '🤖', 'AI')}
-              {renderPresetLauncher('video', '🎬', t('映像', 'Video'))}
-              {renderPresetLauncher('news', '📰', t('ニュース', 'News'))}
-              {renderPresetLauncher('books', '📚', t('書籍', 'Books'))}
-              {renderPresetLauncher('radio', '📻', t('ラジオ', 'Radio'))}
-              {renderPresetLauncher('transit', '🚆', t('乗換', 'Transit'))}
-              {renderPresetLauncher('weather', '🌤️', t('天気', 'Weather'))}
-              {renderPresetLauncher('daily', '🛒', t('日常', 'Daily'))}
-              {renderPresetLauncher('music', '🎵', t('音楽', 'Music'))}
-              {renderPresetLauncher('google', '⠿', 'Google')}
-
-              {controls}
+              <div className="mb-2 flex items-center justify-end gap-2">
+                {launcherEditMode && (
+                  <span className="text-xs font-semibold text-slate-950 drop-shadow-sm">
+                    {t('フォルダをタップして整理できます', 'Tap a folder to manage it')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={launcherEditMode}
+                  onClick={() => {
+                    setLauncherEditMode((editing) => !editing);
+                    setOpenLauncher('none');
+                  }}
+                  className={`rounded-lg border px-4 py-1.5 text-sm font-bold shadow-sm transition ${
+                    launcherEditMode
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-300 bg-white/95 text-slate-900 hover:bg-white'
+                  }`}
+                >
+                  {launcherEditMode ? t('完了', 'Done') : t('編集', 'Edit')}
+                </button>
+              </div>
+              <div className="grid w-full grid-cols-4 items-start gap-x-2 gap-y-4 sm:grid-cols-8 lg:grid-cols-10">
+                {renderPresetLauncher(
+                  'popular',
+                  '⭐',
+                  t('よく使う', 'Favorites'),
+                  popular.length
+                )}
+                {renderPresetLauncher('ai', '🤖', 'AI', presetApps('ai').length)}
+                {renderPresetLauncher(
+                  'video',
+                  '🎬',
+                  t('映像', 'Video'),
+                  presetApps('video').length
+                )}
+                {renderPresetLauncher(
+                  'news',
+                  '📰',
+                  t('ニュース', 'News'),
+                  presetApps('news').length
+                )}
+                {renderPresetLauncher(
+                  'books',
+                  '📚',
+                  t('書籍', 'Books'),
+                  presetApps('books').length
+                )}
+                {renderPresetLauncher(
+                  'radio',
+                  '📻',
+                  t('ラジオ', 'Radio'),
+                  presetApps('radio').length
+                )}
+                {renderPresetLauncher(
+                  'transit',
+                  '🚆',
+                  t('乗換', 'Transit'),
+                  presetApps('transit').length
+                )}
+                {renderPresetLauncher(
+                  'weather',
+                  '🌤️',
+                  t('天気', 'Weather'),
+                  presetApps('weather').length
+                )}
+                {renderPresetLauncher(
+                  'daily',
+                  '🛒',
+                  t('日常', 'Daily'),
+                  presetApps('daily').length
+                )}
+                {renderPresetLauncher(
+                  'music',
+                  '🎵',
+                  t('音楽', 'Music'),
+                  presetApps('music').length
+                )}
+                {renderPresetLauncher(
+                  'google',
+                  '⠿',
+                  'Google',
+                  presetApps('google').length
+                )}
+                {controls}
+              </div>
               {openLauncher === 'folder' && folderPopup && renderGridPopup(
                 folderPopup.title, folderPopup.items, launch, folderPopup.onHold, { appLabel, appGuide }, false,
                 t('このフォルダにはまだアプリがありません。', 'There are no apps in this folder yet.')
@@ -1956,58 +2041,68 @@ export const RightAIChatPanel: React.FC = () => {
           )}
         </div>
 
-        {photo && (
-          <div className="mx-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs text-amber-900 shadow-sm">
-            <div className="flex items-center gap-2">
-              <img src={photo} alt={t('選択写真', 'Selected photo')} className="h-8 w-8 rounded object-cover border shrink-0" />
-              <span className="text-amber-900 font-medium text-[11px]">{t('写真を添付中', 'Photo attached')}</span>
+        <footer className="sticky bottom-0 z-30 mt-auto bg-transparent p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3">
+          <div className="mx-auto w-full max-w-5xl space-y-2">
+            {photo && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs text-amber-900 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <img src={photo} alt={t('選択写真', 'Selected photo')} className="h-8 w-8 shrink-0 rounded border object-cover" />
+                  <span className="text-[11px] font-medium text-amber-900">{t('写真を添付中', 'Photo attached')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPhoto(null)}
+                  className="ml-2 shrink-0 font-bold text-amber-700 underline"
+                >
+                  {t('外す', 'Remove')}
+                </button>
+              </div>
+            )}
+            <textarea
+              ref={inputRef}
+              rows={3}
+              value={input}
+              onChange={(event) => setInput(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  executeSend('chat');
+                }
+              }}
+              aria-label={t('AIへのメッセージ', 'Message for AI')}
+              placeholder={t(`${provider.toUpperCase()} に入力...`, `Message ${provider.toUpperCase()}…`)}
+              className="min-h-[84px] max-h-[34dvh] w-full resize-y rounded-2xl border border-slate-300 bg-white px-3 py-2 text-[16px] leading-relaxed text-slate-950 shadow-inner outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm transition hover:bg-slate-100">
+                {t('📷 写真', '📷 Photo')}
+                <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => executeSend('image')}
+                  disabled={loading}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-500 disabled:bg-slate-400"
+                >
+                  {t('🎨 画像', '🎨 Image')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => executeSend('chat')}
+                  disabled={loading}
+                  className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:bg-slate-400"
+                >
+                  {t('送信', 'Send')}
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setPhoto(null)}
-              className="text-amber-700 underline font-bold text-[11px] shrink-0 ml-2"
-            >
-              {t('外す', 'Remove')}
-            </button>
           </div>
-        )}
-
-        <div className="flex items-center gap-1 p-1.5 pb-6 sm:p-2">
-          <label className="cursor-pointer px-1.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[10px] sm:text-xs font-bold text-slate-700 shrink-0">
-            {t('📷 写真', '📷 Photo')}
-            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-          </label>
-
-          <input
-            ref={inputRef}
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) executeSend('chat');
-            }}
-            placeholder={t(`${provider.toUpperCase()} に入力...`, `Message ${provider.toUpperCase()}…`)}
-            className="flex-1 min-w-0 px-2 py-1.5 rounded-xl border border-slate-300 text-[16px] leading-normal focus:outline-none focus:border-blue-500"
-          />
-
-          <button
-            type="button"
-            onClick={() => executeSend('image')}
-            disabled={loading}
-            className="px-1.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-400 text-white text-[10px] sm:text-xs font-bold shrink-0"
-          >
-            {t('🎨 画像', '🎨 Image')}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => executeSend('chat')}
-            disabled={loading}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-[11px] sm:text-xs font-bold shrink-0"
-          >
-            {t('送信', 'Send')}
-          </button>
-        </div>
+        </footer>
       </div>
     </div>
   );
