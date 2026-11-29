@@ -1765,7 +1765,7 @@ export default function RightPanelAppCatalog({
   }
 
   const tileLabelClass =
-    'w-full max-w-[88px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm'
+    'w-full max-w-[76px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm'
 
   const controls = (
     <>
@@ -1774,7 +1774,7 @@ export default function RightPanelAppCatalog({
           <GuideButton
             type="button"
             aria-label={t('上のフォルダ', 'Parent folder')}
-            className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-white/40 bg-slate-800/90 text-2xl text-white shadow-md transition hover:bg-slate-700"
+            className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border border-white/40 bg-slate-800/90 text-2xl text-white shadow-md transition hover:bg-slate-700"
             guide={t(
               'タップで上のフォルダを表示',
               'Tap to show the parent folder'
@@ -1799,7 +1799,7 @@ export default function RightPanelAppCatalog({
             <HoldButton
               selected={active?.id === folder.id}
               style={colors}
-              className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border shadow-md transition hover:brightness-95"
+              className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border shadow-md transition hover:brightness-95"
               guide={
                 editMode
                   ? t(
@@ -1836,7 +1836,7 @@ export default function RightPanelAppCatalog({
         <GuideButton
           type="button"
           aria-label={t('フォルダを追加', 'Add folder')}
-          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-3xl font-light text-white shadow-md transition hover:bg-slate-800"
+          className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-3xl font-light text-white shadow-md transition hover:bg-slate-800"
           guide={t(
             '名前と絵文字を選んでフォルダを作成',
             'Create a folder with a name and emoji'
@@ -1851,7 +1851,7 @@ export default function RightPanelAppCatalog({
         <GuideButton
           type="button"
           aria-label={t('アプリを追加', 'Add app')}
-          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-2xl text-white shadow-md transition hover:bg-slate-800"
+          className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border border-dashed border-white/70 bg-slate-900/65 text-2xl text-white shadow-md transition hover:bg-slate-800"
           guide={t('アプリカタログを表示', 'Open the app catalog')}
           onClick={() => open('catalog')}
         >
@@ -1864,7 +1864,7 @@ export default function RightPanelAppCatalog({
           <GuideButton
             type="button"
             aria-label={t('未分類アプリ', 'Unfiled apps')}
-            className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border border-amber-200/70 bg-slate-900/75 text-2xl text-white shadow-md transition hover:bg-slate-800"
+            className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border border-amber-200/70 bg-slate-900/75 text-2xl text-white shadow-md transition hover:bg-slate-800"
             guide={t(
               '長押しでフォルダへ移動、または削除できます。',
               'Long-press an app to move or delete it.'

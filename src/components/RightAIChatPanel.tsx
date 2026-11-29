@@ -1035,7 +1035,7 @@ export const RightAIChatPanel: React.FC = () => {
             color: colors.foreground,
             borderColor: colors.foreground,
           }}
-          className="relative mx-auto flex aspect-square w-full max-w-[88px] items-center justify-center rounded-2xl border text-2xl shadow-md transition hover:brightness-95"
+          className="relative mx-auto flex aspect-square w-full max-w-[76px] items-center justify-center rounded-2xl border text-2xl shadow-md transition hover:brightness-95"
         >
           <span aria-hidden="true">{icon}</span>
           <span className="sr-only">{label}</span>
@@ -1046,7 +1046,7 @@ export const RightAIChatPanel: React.FC = () => {
           )}
         </HoldButton>
         <span
-          className="w-full max-w-[88px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm"
+          className="w-full max-w-[76px] truncate rounded-md bg-white/90 px-1 text-center text-[11px] font-semibold leading-5 text-slate-950 shadow-sm"
           title={label}
         >
           {label}
@@ -1577,7 +1577,7 @@ export const RightAIChatPanel: React.FC = () => {
                   {launcherEditMode ? t('完了', 'Done') : t('編集', 'Edit')}
                 </button>
               </div>
-              <div className="grid w-full grid-cols-4 items-start gap-x-2 gap-y-4 sm:grid-cols-8 lg:grid-cols-10">
+              <div className="grid w-full grid-cols-4 items-start gap-x-1.5 gap-y-3 sm:grid-cols-8 sm:gap-x-2 sm:gap-y-4 lg:grid-cols-10">
                 {renderPresetLauncher(
                   'popular',
                   '⭐',
