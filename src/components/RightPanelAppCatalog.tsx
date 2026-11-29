@@ -31,6 +31,8 @@ import { categoryLabel, launcherLabels } from './rightPanelLocale'
 import type { PanelLanguage } from './rightPanelLocale'
 import { folderColorsFor } from '@/utils/folderThemes'
 import type { FolderThemeSettings } from '@/utils/folderThemes'
+import { saleSources } from '@/data/saleSources'
+import type { RankedStoreApp } from '@/pages/api/app-rankings'
 import type { CSSProperties, FormEvent, PointerEvent, ReactNode } from 'react'
 
 export type CatalogApp = AppAvailability & {
@@ -39,11 +41,22 @@ export type CatalogApp = AppAvailability & {
   icon: string
   iconOverride?: string
   url: string
+  description?: string
+  rank?: number
+  priceType?: 'free' | 'paid'
+  isSale?: boolean
 }
 type SearchableApp = CatalogApp & {
   kana?: string
   category?: string
   keywords?: string
+}
+type CatalogMode = 'search' | 'trends' | 'rankings' | 'sales'
+type PriceFilter = 'all' | 'free' | 'paid'
+type RankingResponseState = {
+  key: string
+  status: 'ready' | 'fallback'
+  apps: SearchableApp[]
 }
 
 function normalizeSearch(value: string) {
@@ -87,6 +100,16 @@ const emptyCatalog: readonly PopularApp[] = []
 const storeId = (url: string) =>
   /^https:\/\/apps\.apple\.com\/.+\/id(\d+)(?:[?#]|$)/.exec(url)?.[1]
 const TOP_LIMIT = 30
+const catalogPlatforms: {
+  value: AppPlatform | ''
+  label: string
+  labelEn: string
+}[] = [
+  { value: '', label: 'すべて', labelEn: 'All' },
+  { value: 'ios', label: 'iOS', labelEn: 'iOS' },
+  { value: 'android', label: 'Android', labelEn: 'Android' },
+  { value: 'pc', label: 'PC', labelEn: 'PC' },
+]
 
 function appIdentity(app: CatalogApp) {
   return catalogUrlKey(app.url)
@@ -400,6 +423,151 @@ export function HoldButton({
   )
 }
 
+function CatalogList({
+  name,
+  apps,
+  featured = false,
+  language,
+  trendStatus,
+  trendUpdatedAt,
+  trendAdded,
+  onRefresh,
+  appGuide,
+  appLabel,
+  onLaunch,
+  onAdd,
+  activeUrls,
+  emptyMessage,
+}: {
+  name: string
+  apps: SearchableApp[]
+  featured?: boolean
+  language: PanelLanguage
+  trendStatus: 'idle' | 'loading' | 'error'
+  trendUpdatedAt: number
+  trendAdded: number
+  onRefresh: () => void
+  appGuide: (app: CatalogApp, featured?: boolean) => string
+  appLabel: (app: CatalogApp) => string
+  onLaunch: (app: CatalogApp) => void
+  onAdd: (app: CatalogApp) => void
+  activeUrls: ReadonlySet<string>
+  emptyMessage?: string
+}) {
+  const t = (jp: string, en: string) => (language === 'en' ? en : jp)
+  return (
+    <section className="space-y-1" aria-label={featured ? name : undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <h3 className="font-bold">{name}</h3>
+        {featured && (
+          <button
+            type="button"
+            className={`${button} text-xs`}
+            disabled={trendStatus === 'loading'}
+            onClick={onRefresh}
+          >
+            {t('最新探索', 'Discover now')}
+          </button>
+        )}
+      </div>
+      {featured && trendUpdatedAt > 0 && (
+        <p className="text-xs text-slate-300">
+          {t('最終更新', 'Last updated')}{' '}
+          {new Date(trendUpdatedAt).toLocaleString(
+            language === 'en' ? 'en' : 'ja-JP'
+          )}{' '}
+          · {t('新規追加', 'New')} {trendAdded}
+        </p>
+      )}
+      {featured && trendStatus !== 'idle' && (
+        <p role="status" className="text-xs text-slate-300">
+          {trendStatus === 'loading'
+            ? t('最新アプリを取得中…', 'Fetching the latest charts…')
+            : t(
+                '最新リストを取得できませんでした。保存済みの候補を表示しています。',
+                'Could not refresh the charts. Showing saved suggestions.'
+              )}
+        </p>
+      )}
+      {apps.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {apps.map((app) => {
+            const info = app.platforms ? app : appAvailability(app.url)
+            const added = activeUrls.has(app.url)
+            return (
+              <HoldButton
+                key={app.url}
+                className="relative flex min-h-32 w-full min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-[#c7aa72]/35 bg-slate-800/90 px-2 pb-3 pt-7 text-center text-slate-100 shadow-sm transition hover:border-[#d6bb82]/70 hover:bg-slate-700/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6bb82]"
+                guide={appGuide(app, true)}
+                onPress={() => onLaunch(app)}
+                onHold={() => onAdd(app)}
+              >
+                {app.rank !== undefined && (
+                  <span className="absolute left-1.5 top-1.5 rounded-full border border-[#d6bb82]/70 bg-slate-950 px-2 py-0.5 text-[10px] font-bold text-[#f3dfa9]">
+                    {app.rank}
+                  </span>
+                )}
+                {app.isSale && (
+                  <span className="absolute right-1.5 top-1.5 rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-bold text-white">
+                    SALE情報
+                  </span>
+                )}
+                <LauncherAppBadge app={app} label={appLabel(app)} />
+                <span className="w-full truncate text-xs font-bold">
+                  {appLabel(app)}
+                  {added && ' ✓'}
+                </span>
+                {app.description && (
+                  <span className="line-clamp-2 w-full text-left text-[11px] leading-snug text-slate-300">
+                    {app.description}
+                  </span>
+                )}
+                {app.category && (
+                  <span className="block max-w-full truncate text-[10px] text-slate-300">
+                    {categoryLabel(app.category, language)}
+                  </span>
+                )}
+                <span className="flex flex-wrap justify-center gap-1 text-xs text-slate-300">
+                  {[
+                    ...(info.platforms ?? []).map(
+                      (item) =>
+                        ({ pc: 'PC', android: 'Android', ios: 'iOS' })[item]
+                    ),
+                    ...(info.regions ?? []),
+                  ].map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded border border-white/10 bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-100"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                  {app.priceType && (
+                    <span className="rounded border border-[#d6bb82]/35 bg-slate-900 px-1.5 py-0.5 text-[10px] text-[#f3dfa9]">
+                      {app.priceType === 'free'
+                        ? t('無料', 'Free')
+                        : t('有料', 'Paid')}
+                    </span>
+                  )}
+                </span>
+                {featured && info.webUrl && (
+                  <span className="text-xs">
+                    {t('Web版を開く', 'Open web version')}
+                  </span>
+                )}
+              </HoldButton>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="col-span-full text-sm text-slate-300">
+          {emptyMessage ?? t('一致するアプリがありません。', 'No matching apps.')}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export default function RightPanelAppCatalog({
   loadCatalog,
   language,
@@ -451,9 +619,24 @@ export default function RightPanelAppCatalog({
     registeredUrls
   )
   const [trendLimit, setTrendLimit] = useState<60 | 100>(60)
-  const [trendsOpen, setTrendsOpen] = useState(false)
+  const [catalogMode, setCatalogMode] = useState<CatalogMode>('search')
+  const [priceFilter, setPriceFilter] = useState<PriceFilter>('all')
   const [platform, setPlatform] = useState<AppPlatform | ''>('')
   const [region, setRegion] = useState('')
+  const [rankingResponse, setRankingResponse] =
+    useState<RankingResponseState | null>(null)
+  const rankingCountry = region === 'US' ? 'us' : 'jp'
+  const rankingKey = `${rankingCountry}:${priceFilter}`
+  const isLoadingIosRankings =
+    view === 'catalog' && catalogMode === 'rankings' && platform === 'ios'
+  const rankingStatus =
+    isLoadingIosRankings && rankingResponse?.key !== rankingKey
+      ? 'loading'
+      : isLoadingIosRankings
+        ? rankingResponse?.status ?? 'loading'
+        : 'idle'
+  const iosRankings =
+    rankingResponse?.key === rankingKey ? rankingResponse.apps : []
   function matchesAvailability(app: CatalogApp) {
     const info = app.platforms ? app : appAvailability(app.url)
     const regions = info.regions ?? []
@@ -738,6 +921,59 @@ export default function RightPanelAppCatalog({
     () => mergeApps(dictionary, data.registered),
     [dictionary, data.registered]
   )
+  const saleApps = useMemo<SearchableApp[]>(
+    () =>
+      saleSources.map((source) => ({
+        name: source.name,
+        icon: source.icon,
+        url: source.url,
+        description: source.description,
+        category: 'セール情報',
+        isSale: true,
+        platforms: [source.platform],
+        regions: ['JP'],
+      })),
+    []
+  )
+  const fallbackRankings = useMemo<SearchableApp[]>(() => {
+    let candidates = allApps
+    if (platform === 'ios') {
+      candidates = candidates.filter((app) => app.platforms?.includes('ios'))
+    } else if (platform === 'android') {
+      candidates = candidates.filter(
+        (app) =>
+          app.platforms?.includes('android') ||
+          (app.platforms?.includes('pc') && Boolean(app.webUrl))
+      )
+    } else if (platform === 'pc') {
+      candidates = candidates.filter(
+        (app) => app.platforms?.includes('pc') || Boolean(app.webUrl)
+      )
+    }
+
+    return candidates.slice(0, 100).map((app, index) => {
+      if (
+        platform === 'android' &&
+        !app.platforms?.includes('android') &&
+        app.webUrl
+      ) {
+        const androidUrl = `https://play.google.com/store/search?q=${encodeURIComponent(app.name)}&c=apps`
+        return {
+          ...app,
+          url: androidUrl,
+          androidUrl,
+          platforms: ['android'],
+          rank: index + 1,
+          priceType: app.priceType,
+        }
+      }
+      return {
+        ...app,
+        rank: index + 1,
+        priceType: app.priceType,
+      }
+    })
+  }, [allApps, platform])
   const knownApps = useMemo(
     () =>
       new Map(
@@ -759,7 +995,7 @@ export default function RightPanelAppCatalog({
       : app.name
   }
 
-  const searchingCatalog = view === 'catalog' && !trendsOpen
+  const searchingCatalog = view === 'catalog' && catalogMode === 'search'
   const searchIndex = useMemo(() => {
     if (!searchingCatalog) return []
     const catalogIds = new Set(dictionary.map(appIdentity))
@@ -803,7 +1039,7 @@ export default function RightPanelAppCatalog({
     )
   )
   const matches =
-    view !== 'catalog' || trendsOpen
+    view !== 'catalog' || catalogMode !== 'search'
       ? []
       : exactCategory
         ? searchIndex.filter(({ app }) => app.category === exactCategory)
@@ -816,7 +1052,7 @@ export default function RightPanelAppCatalog({
           : searchIndex
   const remoteKey =
     view === 'catalog' &&
-    !trendsOpen &&
+    catalogMode === 'search' &&
     queryKey &&
     !exactCategory &&
     searchText.length <= 100
@@ -858,8 +1094,87 @@ export default function RightPanelAppCatalog({
     }
   }, [language, remoteKey, searchText])
 
+  useEffect(() => {
+    if (
+      view !== 'catalog' ||
+      catalogMode !== 'rankings' ||
+      platform !== 'ios'
+    )
+      return
+
+    const controller = new AbortController()
+    const requestKey = rankingKey
+    const country = rankingCountry
+    const types: Array<'free' | 'paid'> =
+      priceFilter === 'all' ? ['free', 'paid'] : [priceFilter]
+
+    void Promise.all(
+      types.map(async (type) => {
+        const params = new URLSearchParams({ country, type })
+        const response = await fetch(`/api/app-rankings?${params}`, {
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('Ranking source unavailable')
+        const payload = (await response.json()) as {
+          apps: RankedStoreApp[]
+        }
+        if (!Array.isArray(payload.apps) || payload.apps.length === 0)
+          throw new Error('Ranking response is empty')
+        return payload.apps.map((app) => ({
+          name: app.name,
+          nameEn: app.nameEn,
+          url: app.url,
+          icon: app.icon,
+          category: app.category,
+          platforms: app.platforms,
+          regions: app.regions,
+          iosUrl: app.iosUrl,
+          rank: app.rank,
+          priceType: app.priceType,
+        }))
+      })
+    )
+      .then((lists) => {
+        if (controller.signal.aborted) return
+        let apps: SearchableApp[]
+        if (priceFilter !== 'all') {
+          apps = lists[0]
+        } else {
+          const combined: SearchableApp[] = []
+          for (let index = 0; index < 100; index++) {
+            for (const list of lists) {
+              const app = list[index]
+              if (!app || combined.length >= 100) continue
+              combined.push({ ...app, rank: combined.length + 1 })
+            }
+            if (combined.length >= 100) break
+          }
+          apps = combined
+        }
+        setRankingResponse({ key: requestKey, status: 'ready', apps })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRankingResponse({
+            key: requestKey,
+            status: 'fallback',
+            apps: [],
+          })
+        }
+      })
+
+    return () => controller.abort()
+  }, [
+    catalogMode,
+    platform,
+    priceFilter,
+    rankingCountry,
+    rankingKey,
+    view,
+  ])
+
   const localApps =
-    view === 'catalog' && !trendsOpen
+    view === 'catalog' && catalogMode === 'search'
       ? matches.map(({ app }) => app).filter(matchesAvailability)
       : []
   const localStoreIds = new Set(localApps.map((app) => storeId(app.url)))
@@ -886,6 +1201,33 @@ export default function RightPanelAppCatalog({
     !searching &&
     !matches.some(({ names }) => names.includes(queryKey)) &&
     !remoteApps.some((app) => normalizeSearch(app.name) === queryKey)
+  const rankingSource =
+    platform === 'ios' && rankingStatus === 'ready' && iosRankings.length > 0
+      ? iosRankings
+      : fallbackRankings
+  const rankingHasPriceData = rankingSource.some((app) => app.priceType)
+  const matchesSearchTerms = (app: SearchableApp) => {
+    const fields = [
+      app.name,
+      app.nameEn ?? '',
+      app.category ?? '',
+      app.keywords ?? '',
+      app.description ?? '',
+    ].map(normalizeSearch)
+    return terms.every((term) => fields.some((field) => field.includes(term)))
+  }
+  const rankingResults = rankingSource
+    .filter(matchesAvailability)
+    .filter(
+      (app) =>
+        (!exactCategory || app.category === exactCategory) &&
+        matchesSearchTerms(app) &&
+        (priceFilter === 'all' || app.priceType === priceFilter)
+    )
+    .slice(0, 100)
+  const salesResults = saleApps
+    .filter(matchesAvailability)
+    .filter(matchesSearchTerms)
 
   function updateQuery(value: string) {
     setShortcutIcon(undefined)
@@ -1401,107 +1743,25 @@ export default function RightPanelAppCatalog({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  function catalogList(name: string, apps: SearchableApp[], featured = false) {
-    return (
-      <section className="space-y-1" aria-label={featured ? name : undefined}>
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <h3 className="font-bold">{name}</h3>
-          {featured && (
-            <button
-              type="button"
-              className={`${button} text-xs`}
-              disabled={trendStatus === 'loading'}
-              onClick={() => void refreshTrends(true)}
-            >
-              {t('最新探索', 'Discover now')}
-            </button>
-          )}
-        </div>
-        {featured && trendSnapshot.updatedAt > 0 && (
-          <p className="text-xs text-slate-300">
-            {t('最終更新', 'Last updated')}{' '}
-            {new Date(trendSnapshot.updatedAt).toLocaleString(
-              language === 'en' ? 'en' : 'ja-JP'
-            )}{' '}
-            · {t('新規追加', 'New')} {trendSnapshot.added}
-          </p>
-        )}
-        {featured && trendStatus !== 'idle' && (
-          <p role="status" className="text-xs text-slate-300">
-            {trendStatus === 'loading'
-              ? t('最新アプリを取得中…', 'Fetching the latest charts…')
-              : t(
-                  '最新リストを取得できませんでした。保存済みの候補を表示しています。',
-                  'Could not refresh the charts. Showing saved suggestions.'
-                )}
-          </p>
-        )}
-        <div
-          className={
-            featured
-              ? 'flex snap-x gap-1.5 overflow-x-auto px-1 pb-2'
-              : 'flex flex-wrap gap-1'
-          }
-        >
-          {apps.map((app) => {
-            const info = app.platforms ? app : appAvailability(app.url)
-            const added = active?.items.some((item) => item.url === app.url)
-            return (
-              <HoldButton
-                key={app.url}
-                className={`${button} flex flex-col items-center justify-center gap-1 ${featured ? 'w-36 shrink-0 snap-start' : ''}`}
-                guide={appGuide(app, true)}
-                onPress={launch.bind(null, app)}
-                onHold={() => {
-                  setPendingApp(app)
-                  setAppIcon(app.iconOverride)
-                  open('add-to')
-                }}
-              >
-                <LauncherAppBadge app={app} label={appLabel(app)} />
-                <span>
-                  {appLabel(app)}
-                  {added && ' ✓'}
-                </span>
-                {app.category && (
-                  <span className="block text-xs text-slate-300">
-                    {categoryLabel(app.category, language)}
-                  </span>
-                )}
-                <span className="flex flex-wrap justify-center gap-1 text-xs text-slate-300">
-                  {[
-                    ...(info.platforms ?? []).map(
-                      (item) =>
-                        ({ pc: 'PC', android: 'Android', ios: 'iOS' })[item]
-                    ),
-                    ...(info.regions ?? []),
-                  ].map((badge) => (
-                    <span
-                      key={badge}
-                      className="rounded border border-white/10 bg-slate-700 px-1 text-slate-100"
-                    >
-                      {badge}
-                    </span>
-                  ))}
-                </span>
-                {featured && info.webUrl && (
-                  <span className="text-xs">
-                    {t('Web版を開く', 'Open web version')}
-                  </span>
-                )}
-              </HoldButton>
-            )
-          })}
-        </div>
-        {apps.length === 0 && (
-          <p className="text-sm text-slate-300">
-            {searchText
-              ? t('一致するアプリがありません。', 'No matching apps.')
-              : t('まだアプリがありません。', 'No apps yet.')}
-          </p>
-        )}
-      </section>
-    )
+  const activeUrls = new Set(active?.items.map((item) => item.url) ?? [])
+  function queueCatalogApp(app: CatalogApp) {
+    setPendingApp(app)
+    setAppIcon(app.iconOverride)
+    open('add-to')
+  }
+  const catalogListProps = {
+    language,
+    trendStatus,
+    trendUpdatedAt: trendSnapshot.updatedAt,
+    trendAdded: trendSnapshot.added,
+    onRefresh: () => {
+      void refreshTrends(true)
+    },
+    appGuide,
+    appLabel,
+    onLaunch: launch,
+    onAdd: queueCatalogApp,
+    activeUrls,
   }
 
   const tileLabelClass =
@@ -1811,74 +2071,126 @@ export default function RightPanelAppCatalog({
           </form>
         )}
         {view === 'catalog' && (
-          <div className="space-y-4">
-            <label className="block">
-              {t('追加先フォルダ', 'Destination folder')}
-              <select
-                value={active?.id ?? ''}
-                className={input}
-                onChange={(event) => {
-                  select(event.target.value || null)
-                  setMessage('')
-                }}
-              >
-                <option value="" disabled>
-                  {t('フォルダを選択', 'Select a folder')}
-                </option>
-                {data.folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.icon} {folderPath(folder)}
+          <div className="space-y-3">
+            <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="block min-w-0 text-xs font-semibold text-slate-200">
+                {t('追加先フォルダ', 'Destination folder')}
+                <select
+                  value={active?.id ?? ''}
+                  className={`${input} mt-1 text-sm`}
+                  onChange={(event) => {
+                    select(event.target.value || null)
+                    setMessage('')
+                  }}
+                >
+                  <option value="" disabled>
+                    {t('フォルダを選択', 'Select a folder')}
                   </option>
-                ))}
-              </select>
-            </label>
-            {!data.folders.length && (
-              <button
-                type="button"
-                className={button}
-                onClick={() => open('folder')}
-              >
-                {t('＋フォルダ', '+ Folder')}
-              </button>
-            )}
+                  {data.folders.map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.icon} {folderPath(folder)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!data.folders.length && (
+                <button
+                  type="button"
+                  className={`${button} w-full sm:w-auto`}
+                  onClick={() => open('folder')}
+                >
+                  {t('＋フォルダ', '+ Folder')}
+                </button>
+              )}
+            </div>
             {message && (
               <p role="status" className="break-words text-sm text-slate-200">
                 {message}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={button}
-                aria-pressed={!trendsOpen}
-                onClick={() => setTrendsOpen(false)}
+            <div
+              role="group"
+              aria-label={t('カタログ表示モード', 'Catalog view mode')}
+              className="flex flex-wrap gap-1.5"
+            >
+              {(
+                [
+                  ['search', '🔎 カタログ検索', '🔎 Catalog'],
+                  ['trends', '✨ 最新トレンド', '✨ Trending'],
+                  ['rankings', '🏆 ランキング TOP100', '🏆 Top 100'],
+                  ['sales', '🏷️ セール情報', '🏷️ Sales'],
+                ] as const
+              ).map(([mode, label, labelEn]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`${button} min-h-9 rounded-full px-3 py-1.5 text-xs ${
+                    catalogMode === mode
+                      ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
+                      : ''
+                  }`}
+                  aria-pressed={catalogMode === mode}
+                  onClick={() => setCatalogMode(mode)}
+                >
+                  {t(label, labelEn)}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label={t('OSで絞り込む', 'Filter by OS')}
+                className="flex flex-wrap gap-1"
               >
-                {t('カタログ検索', 'Catalog search')}
-              </button>
-              <button
-                type="button"
-                className={button}
-                aria-pressed={trendsOpen}
-                onClick={() => setTrendsOpen(true)}
-              >
-                {t('最新トレンド', 'Latest trends')}
-              </button>
-              <select
-                aria-label={t('プラットフォーム', 'Platform')}
-                className={button}
-                value={platform}
-                onChange={(event) =>
-                  setPlatform(event.target.value as AppPlatform | '')
-                }
-              >
-                <option value="">{t('すべて', 'All platforms')}</option>
-                <option value="pc">{t('PC版', 'PC')}</option>
-                <option value="android">{t('Android版', 'Android')}</option>
-                <option value="ios">{t('iOS版', 'iOS')}</option>
-              </select>
+                {catalogPlatforms.map((option) => (
+                  <button
+                    key={option.value || 'all'}
+                    type="button"
+                    className={`${button} min-h-9 rounded-full px-3 py-1.5 text-xs ${
+                      platform === option.value
+                        ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
+                        : ''
+                    }`}
+                    aria-pressed={platform === option.value}
+                    onClick={() => setPlatform(option.value)}
+                  >
+                    {t(option.label, option.labelEn)}
+                  </button>
+                ))}
+              </div>
+              {catalogMode === 'rankings' && (
+                <div
+                  role="group"
+                  aria-label={t('価格タイプ', 'Price type')}
+                  className="flex flex-wrap gap-1"
+                >
+                  {(
+                    [
+                      ['all', 'すべて', 'All'],
+                      ['free', '無料', 'Free'],
+                      ['paid', '有料', 'Paid'],
+                    ] as const
+                  ).map(([value, label, labelEn]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`${button} min-h-9 rounded-full px-3 py-1.5 text-xs ${
+                        priceFilter === value
+                          ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
+                          : ''
+                      }`}
+                      aria-pressed={priceFilter === value}
+                      onClick={() => setPriceFilter(value)}
+                    >
+                      {t(label, labelEn)}
+                    </button>
+                  ))}
+                </div>
+              )}
               <select
                 aria-label={t('地域・起動方法', 'Region and availability')}
-                className={button}
+                className={`${button} min-h-9 w-full px-3 py-1.5 text-xs sm:w-auto`}
                 value={region}
                 onChange={(event) => setRegion(event.target.value)}
               >
@@ -1894,14 +2206,32 @@ export default function RightPanelAppCatalog({
                 </option>
               </select>
             </div>
-            {trendsOpen ? (
+
+            {catalogMode !== 'trends' && (
+              <label className="block text-xs font-semibold text-slate-200">
+                {t('アプリを検索', 'Search apps')}
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => updateQuery(event.target.value)}
+                  aria-describedby="right-panel-app-search-hint"
+                  placeholder={t(
+                    '例：楽天銀行、らいん、行政',
+                    'e.g. LINE, Finance, travel'
+                  )}
+                  className={`${input} mt-1 text-base`}
+                />
+              </label>
+            )}
+
+            {catalogMode === 'trends' && (
               <>
                 <div className="flex flex-wrap gap-2">
                   {([60, 100] as const).map((limit) => (
                     <button
                       key={limit}
                       type="button"
-                      className={`${button} ${trendLimit === limit ? 'ring-2 ring-[#d6bb82]' : ''}`}
+                      className={`${button} min-h-9 rounded-full px-3 py-1.5 text-xs ${trendLimit === limit ? 'ring-2 ring-[#d6bb82]' : ''}`}
                       aria-pressed={trendLimit === limit}
                       onClick={() => setTrendLimit(limit)}
                     >
@@ -1909,78 +2239,140 @@ export default function RightPanelAppCatalog({
                     </button>
                   ))}
                 </div>
-                {catalogList(
-                  `${t('最新トレンド', 'Latest trends')} Top ${trendLimit}`,
-                  trendSnapshot.featuredIds
+                <CatalogList
+                  {...catalogListProps}
+                  name={`${t('最新トレンド', 'Latest trends')} Top ${trendLimit}`}
+                  apps={trendSnapshot.featuredIds
                     .flatMap((id) => {
                       const app = trendApps.get(id)
                       return app && matchesAvailability(app) ? [app] : []
                     })
-                    .slice(0, trendLimit),
-                  true
-                )}
+                    .slice(0, trendLimit)}
+                  featured
+                />
               </>
-            ) : (
+            )}
+
+            {(catalogMode === 'search' || catalogMode === 'rankings') && (
+              <div className="space-y-2">
+                <p id="right-panel-app-search-hint" className="text-xs text-slate-300">
+                  {t(
+                    'タップで開く・長押しでフォルダに追加できます。',
+                    'Tap to open / Long-press to add to a folder'
+                  )}
+                </p>
+                <div
+                  role="group"
+                  aria-label={t('ジャンル', 'Genres')}
+                  className="flex flex-wrap gap-1"
+                >
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={category === exactCategory}
+                      className={`${button} min-h-8 rounded-full px-2.5 py-1 text-[11px] ${
+                        category === exactCategory
+                          ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
+                          : ''
+                      }`}
+                      onClick={() =>
+                        updateQuery(
+                          category === exactCategory
+                            ? ''
+                            : categoryLabel(category, language)
+                        )
+                      }
+                    >
+                      {categoryLabel(category, language)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {catalogMode === 'rankings' && (
               <>
-                <label className="block">
-                  {t('アプリを検索', 'Search apps')}
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(event) => updateQuery(event.target.value)}
-                    aria-describedby="right-panel-app-search-hint"
-                    placeholder={t(
-                      '例：楽天銀行、らいん、行政',
-                      'e.g. LINE, Finance, travel'
+                {platform === 'ios' && rankingStatus === 'loading' && (
+                  <p role="status" className="text-xs text-slate-300">
+                    {t('Appleランキングを取得中…', 'Loading Apple charts…')}
+                  </p>
+                )}
+                {platform === 'ios' && rankingStatus === 'fallback' && (
+                  <p role="status" className="text-xs text-amber-200">
+                    {t(
+                      'Appleランキングに接続できません。ローカル候補を表示しています。',
+                      'Apple charts are unavailable. Showing local picks.'
                     )}
-                    className={input}
-                  />
-                </label>
+                  </p>
+                )}
+                {platform !== 'ios' && (
+                  <p role="status" className="text-xs text-slate-300">
+                    {t(
+                      'Android / PC は保存済みカタログからの参考ランキングです。価格未登録の候補は「すべて」にのみ表示します。',
+                      'Android / PC charts use local catalog picks. Apps without price data appear only under All.'
+                    )}
+                  </p>
+                )}
+                {priceFilter !== 'all' && !rankingHasPriceData && (
+                  <p className="text-xs text-amber-200">
+                    {t(
+                      'このランキング候補には確認済みの価格情報がありません。「すべて」を選ぶと候補を表示できます。',
+                      'These ranking picks have no verified price data. Select All to view the available picks.'
+                    )}
+                  </p>
+                )}
+                <CatalogList
+                  {...catalogListProps}
+                  name={t('🏆 ランキング TOP100', '🏆 Rankings TOP100')}
+                  apps={rankingResults}
+                  emptyMessage={t(
+                    '条件に一致するランキング候補がありません。',
+                    'No ranked apps match these filters.'
+                  )}
+                />
+              </>
+            )}
+
+            {catalogMode === 'sales' && (
+              <>
+                <p className="text-xs text-slate-300">
+                  {t(
+                    '信頼できる公式・定番セール情報源を開きます。',
+                    'Open established and official sale-information sources.'
+                  )}
+                </p>
+                <CatalogList
+                  {...catalogListProps}
+                  name={t(
+                    `🏷️ セール情報（${salesResults.length}件）`,
+                    `🏷️ Sale sources (${salesResults.length})`
+                  )}
+                  apps={salesResults}
+                  emptyMessage={t(
+                    '条件に一致するセール情報源がありません。',
+                    'No sale sources match these filters.'
+                  )}
+                />
+              </>
+            )}
+
+            {catalogMode === 'search' && (
+              <>
                 {!queryKey &&
                   !platform &&
                   !region &&
-                  catalogList(
-                    t(
+                  (
+                  <CatalogList
+                    {...catalogListProps}
+                    name={t(
                       '🔥 よく使う・注目アプリ TOP30',
                       '🔥 Top 30: Frequently used & trending'
-                    ),
-                    featuredApps,
-                    true
-                  )}
-                <div className="space-y-2">
-                  <p
-                    id="right-panel-app-search-hint"
-                    className="text-sm text-slate-300"
-                  >
-                    {t(
-                      'タップで開く・長押しでフォルダに追加できます。',
-                      'Tap to open / Long-press to add to folder'
                     )}
-                  </p>
-                  <div
-                    role="group"
-                    aria-label={t('検索カテゴリ', 'Search categories')}
-                    className="flex flex-wrap gap-1.5"
-                  >
-                    {categories.map((category) => (
-                      <button
-                        key={category}
-                        type="button"
-                        aria-pressed={category === exactCategory}
-                        className={`${button} ${category === exactCategory ? 'ring-2 ring-[#d6bb82]' : ''}`}
-                        onClick={() =>
-                          updateQuery(
-                            category === exactCategory
-                              ? ''
-                              : categoryLabel(category, language)
-                          )
-                        }
-                      >
-                        {categoryLabel(category, language)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                    apps={featuredApps.filter(matchesAvailability)}
+                    featured
+                  />
+                  )}
                 {canAddName && (
                   <div className="space-y-1">
                     <details>
@@ -2016,19 +2408,23 @@ export default function RightPanelAppCatalog({
                 )}
                 {!searchText &&
                   data.registered.length > 0 &&
-                  catalogList(
-                    t('マイ登録済み', 'My apps'),
-                    data.registered.slice(0, 8)
+                  (
+                  <CatalogList
+                    {...catalogListProps}
+                    name={t('マイ登録済み', 'My apps')}
+                    apps={data.registered.slice(0, 8)}
+                  />
                   )}
-                {catalogList(
-                  queryKey
+                <CatalogList
+                  {...catalogListProps}
+                  name={queryKey
                     ? t(
                         `検索結果（${results.length}件）`,
                         `Search results (${results.length})`
                       )
-                    : t('カタログ（上位40件）', 'Catalog (first 40)'),
-                  results.slice(0, 40)
-                )}
+                    : t('カタログ（上位40件）', 'Catalog (first 40)')}
+                  apps={results.slice(0, 40)}
+                />
                 {searching && (
                   <p role="status" className="text-sm text-slate-300">
                     {t('App Storeを検索中…', 'Searching the App Store…')}
