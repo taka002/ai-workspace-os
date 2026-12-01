@@ -33,6 +33,15 @@ import { folderColorsFor } from '@/utils/folderThemes'
 import type { FolderThemeSettings } from '@/utils/folderThemes'
 import { saleSources } from '@/data/saleSources'
 import type { RankedStoreApp } from '@/pages/api/app-rankings'
+import {
+  appMatchesGenre,
+  catalogMarkets,
+  catalogRegionGroups,
+  marketForRegion,
+  normalizeMarketCode,
+  rankingGenres,
+  regionMatchesMarket,
+} from '@/utils/catalogMarkets'
 import type { CSSProperties, FormEvent, PointerEvent, ReactNode } from 'react'
 
 export type CatalogApp = AppAvailability & {
@@ -44,6 +53,8 @@ export type CatalogApp = AppAvailability & {
   description?: string
   rank?: number
   priceType?: 'free' | 'paid'
+  price?: string
+  genreId?: string
   isSale?: boolean
 }
 type SearchableApp = CatalogApp & {
@@ -53,9 +64,10 @@ type SearchableApp = CatalogApp & {
 }
 type CatalogMode = 'search' | 'trends' | 'rankings' | 'sales'
 type PriceFilter = 'all' | 'free' | 'paid'
+type RankingLimit = 100 | 500 | 1000
 type RankingResponseState = {
   key: string
-  status: 'ready' | 'fallback'
+  status: 'ready' | 'partial' | 'fallback'
   apps: SearchableApp[]
 }
 
@@ -110,9 +122,190 @@ const catalogPlatforms: {
   { value: 'android', label: 'Android', labelEn: 'Android' },
   { value: 'pc', label: 'PC', labelEn: 'PC' },
 ]
+const globalServiceDomains = [
+  'youtube.com',
+  'youtu.be',
+  'x.com',
+  'twitter.com',
+  'instagram.com',
+  'facebook.com',
+  'threads.com',
+  'whatsapp.com',
+  'telegram.org',
+  'discord.com',
+  'tiktok.com',
+  'chatgpt.com',
+  'openai.com',
+  'gemini.google.com',
+  'google.com',
+  'gmail.com',
+  'microsoft.com',
+  'copilot.microsoft.com',
+  'claude.ai',
+  'spotify.com',
+  'netflix.com',
+  'amazon.com',
+]
 
 function appIdentity(app: CatalogApp) {
   return catalogUrlKey(app.url)
+}
+
+function marketSearchShortcuts(
+  country: string,
+  platform: AppPlatform | '',
+  term: string,
+  genreId: string
+): SearchableApp[] {
+  const market = catalogMarkets.find((entry) => entry.code === country)
+  const genre = rankingGenres.find((entry) => entry.id === genreId)
+  const searchTerm = term || genre?.query || 'popular apps'
+  const platforms: AppPlatform[] = platform
+    ? [platform]
+    : ['ios', 'android', 'pc']
+  return platforms.map((targetPlatform) => {
+    let url: URL
+    if (targetPlatform === 'ios') {
+      url = new URL(
+        `https://apps.apple.com/${country.toLowerCase()}/search`
+      )
+      url.searchParams.set('term', searchTerm)
+    } else if (targetPlatform === 'android') {
+      url = new URL('https://play.google.com/store/search')
+      url.search = new URLSearchParams({
+        q: searchTerm,
+        c: 'apps',
+        gl: country,
+        hl: market?.language ?? 'en',
+      }).toString()
+    } else {
+      url = new URL('https://www.google.com/search')
+      url.search = new URLSearchParams({
+        q: searchTerm,
+        gl: country.toLowerCase(),
+        hl: market?.language ?? 'en',
+      }).toString()
+    }
+    return {
+      name: `${genre?.label ?? searchTerm} · ${market?.label ?? country} ${
+        targetPlatform === 'ios'
+          ? 'App Store'
+          : targetPlatform === 'android'
+            ? 'Google Play'
+            : 'Web'
+      }`,
+      nameEn: `${genre?.labelEn ?? searchTerm} · ${country} ${
+        targetPlatform === 'ios'
+          ? 'App Store'
+          : targetPlatform === 'android'
+            ? 'Google Play'
+            : 'Web'
+      }`,
+      icon:
+        targetPlatform === 'ios'
+          ? '🍎'
+          : targetPlatform === 'android'
+            ? '▶️'
+            : '🌐',
+      url: url.href,
+      iosUrl: targetPlatform === 'ios' ? url.href : undefined,
+      androidUrl: targetPlatform === 'android' ? url.href : undefined,
+      webUrl: targetPlatform === 'pc' ? url.href : undefined,
+      platforms: [targetPlatform],
+      regions: [country],
+      category: genre?.label,
+      keywords: searchTerm,
+      description: `選択した地域（${country}）のストア・Web検索を開きます。`,
+    }
+  })
+}
+
+function appIsGlobalService(app: Pick<CatalogApp, 'url'>) {
+  try {
+    const host = new URL(app.url).hostname.toLowerCase().replace(/^www\./, '')
+    return globalServiceDomains.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`)
+    )
+  } catch {
+    return false
+  }
+}
+
+function appMatchesRegion(app: CatalogApp, region: string) {
+  if (region === 'global') return true
+  const info = app.platforms ? app : appAvailability(app.url)
+  if (region === 'web') return !!info.webUrl
+  if (region === 'install')
+    return !!(info.pcUrl || info.androidUrl || info.iosUrl)
+  const regions = (info.regions ?? []).map(normalizeMarketCode)
+  if (regions.some((code) => regionMatchesMarket(region, code))) return true
+  try {
+    const url = new URL(app.url)
+    const host = url.hostname.toLowerCase()
+    if (host === 'apps.apple.com') {
+      const storeCountry = url.pathname.split('/')[1]?.toUpperCase()
+      if (storeCountry && !regionMatchesMarket(region, storeCountry))
+        return false
+    }
+    if (host === 'play.google.com') {
+      const storeCountry = url.searchParams.get('gl')
+      if (storeCountry && !regionMatchesMarket(region, storeCountry))
+        return false
+    }
+  } catch {
+    return false
+  }
+  if (appIsGlobalService(app)) return true
+  if (regions.length > 0) return false
+  try {
+    const tld = new URL(app.url).hostname.toLowerCase().split('.').pop()
+    const tldMarket = {
+      jp: 'JP',
+      kr: 'KR',
+      tw: 'TW',
+      hk: 'HK',
+      sg: 'SG',
+      th: 'TH',
+      vn: 'VN',
+      id: 'ID',
+      my: 'MY',
+      ph: 'PH',
+      in: 'IN',
+      uk: 'GB',
+      de: 'DE',
+      fr: 'FR',
+      it: 'IT',
+      es: 'ES',
+      nl: 'NL',
+      se: 'SE',
+      ch: 'CH',
+      br: 'BR',
+      mx: 'MX',
+      tr: 'TR',
+    }[tld ?? '']
+    return tldMarket ? regionMatchesMarket(region, tldMarket) : false
+  } catch {
+    return false
+  }
+}
+
+function appMatchesPlatform(app: CatalogApp, platform: AppPlatform | '') {
+  const info = app.platforms ? app : appAvailability(app.url)
+  return !platform || info.platforms?.includes(platform)
+}
+
+function marketPriority(
+  app: CatalogApp,
+  region: string,
+  country: string
+) {
+  if (region === 'global') return 1
+  const appRegions = (app.regions ?? []).map(normalizeMarketCode)
+  if (appRegions.includes(country)) return 0
+  if (appRegions.some((market) => regionMatchesMarket(region, market))) return 1
+  if (appMatchesRegion(app, region) && !appIsGlobalService(app)) return 1
+  if (appIsGlobalService(app)) return 2
+  return 3
 }
 
 const storageKey = 'ai_shain_right_panel_catalog_v1'
@@ -413,7 +606,7 @@ export function HoldButton({
           onHold()
         }
       }}
-      onClick={(event) => {
+      onClick={() => {
         if (!suppress.current) onPress()
         suppress.current = false
       }}
@@ -542,11 +735,13 @@ function CatalogList({
                       {badge}
                     </span>
                   ))}
-                  {app.priceType && (
+                  {!app.isSale && (
                     <span className="rounded border border-[#d6bb82]/35 bg-slate-900 px-1.5 py-0.5 text-[10px] text-[#f3dfa9]">
                       {app.priceType === 'free'
-                        ? t('無料', 'Free')
-                        : t('有料', 'Paid')}
+                        ? t('無料 · FREE', 'FREE')
+                        : app.priceType === 'paid'
+                          ? `${t('有料', 'PAID')}${app.price ? ` · ${app.price}` : ''}`
+                          : t('価格未確認', 'Price unverified')}
                     </span>
                   )}
                 </span>
@@ -621,35 +816,46 @@ export default function RightPanelAppCatalog({
   const [trendLimit, setTrendLimit] = useState<60 | 100>(60)
   const [catalogMode, setCatalogMode] = useState<CatalogMode>('search')
   const [priceFilter, setPriceFilter] = useState<PriceFilter>('all')
+  const [rankingLimit, setRankingLimit] = useState<RankingLimit>(500)
+  const [visibleRankings, setVisibleRankings] = useState(25)
+  const [selectedGenre, setSelectedGenre] = useState('')
   const [platform, setPlatform] = useState<AppPlatform | ''>('')
-  const [region, setRegion] = useState('')
+  const [region, setRegion] = useState('global')
   const [rankingResponse, setRankingResponse] =
     useState<RankingResponseState | null>(null)
-  const rankingCountry = region === 'US' ? 'us' : 'jp'
-  const rankingKey = `${rankingCountry}:${priceFilter}`
-  const isLoadingIosRankings =
-    view === 'catalog' && catalogMode === 'rankings' && platform === 'ios'
+  const rankingMarket = marketForRegion(region)
+  const rankingCountry =
+    rankingMarket?.code ??
+    (region === 'asia'
+      ? 'KR'
+      : region === 'europe'
+        ? 'GB'
+        : region === 'americas'
+          ? 'US'
+          : region === 'other'
+            ? 'GB'
+            : 'US')
+  const marketChartKey = `${rankingCountry}:${priceFilter}:${
+    catalogMode === 'rankings' ? rankingLimit : 100
+  }:${selectedGenre}`
+  const needsMarketChart =
+    catalogMode === 'rankings' ||
+    (catalogMode === 'trends' &&
+      (region !== 'global' || priceFilter !== 'all'))
+  const isLoadingIosRankings = view === 'catalog' && needsMarketChart
   const rankingStatus =
-    isLoadingIosRankings && rankingResponse?.key !== rankingKey
+    isLoadingIosRankings && rankingResponse?.key !== marketChartKey
       ? 'loading'
       : isLoadingIosRankings
         ? rankingResponse?.status ?? 'loading'
         : 'idle'
   const iosRankings =
-    rankingResponse?.key === rankingKey ? rankingResponse.apps : []
+    rankingResponse?.key === marketChartKey ? rankingResponse.apps : []
+  function matchesPlatform(app: CatalogApp) {
+    return appMatchesPlatform(app, platform)
+  }
   function matchesAvailability(app: CatalogApp) {
-    const info = app.platforms ? app : appAvailability(app.url)
-    const regions = info.regions ?? []
-    return (
-      (!platform || info.platforms?.includes(platform)) &&
-      (!region ||
-        (region === 'web' && !!info.webUrl) ||
-        (region === 'install' &&
-          !!(info.pcUrl || info.androidUrl || info.iosUrl)) ||
-        (region === 'other' &&
-          regions.some((country) => country !== 'JP' && country !== 'US')) ||
-        regions.includes(region))
-    )
+    return matchesPlatform(app) && appMatchesRegion(app, region)
   }
   const [target, setTarget] = useState<Target>()
   const [query, setQuery] = useState('')
@@ -790,10 +996,9 @@ export default function RightPanelAppCatalog({
       } catch {
         if (!ended)
           setMessage(
-            t(
-              'カメラを開けませんでした。ブラウザのカメラ許可と接続を確認してください。',
-              'Could not open the camera. Check the connection and browser permissions.'
-            )
+            language === 'en'
+              ? 'Could not open the camera. Check the connection and browser permissions.'
+              : 'カメラを開けませんでした。ブラウザのカメラ許可と接続を確認してください。'
           )
       }
     }
@@ -937,6 +1142,8 @@ export default function RightPanelAppCatalog({
   )
   const fallbackRankings = useMemo<SearchableApp[]>(() => {
     let candidates = allApps
+      .filter((app) => appMatchesRegion(app, region))
+      .filter((app) => appMatchesGenre(app, selectedGenre))
     if (platform === 'ios') {
       candidates = candidates.filter((app) => app.platforms?.includes('ios'))
     } else if (platform === 'android') {
@@ -951,18 +1158,38 @@ export default function RightPanelAppCatalog({
       )
     }
 
-    return candidates.slice(0, 100).map((app, index) => {
+    const market = catalogMarkets.find(
+      (entry) => entry.code === rankingCountry
+    )
+    return candidates
+      .sort(
+        (left, right) =>
+          marketPriority(left, region, rankingCountry) -
+          marketPriority(right, region, rankingCountry)
+      )
+      .slice(0, 1000)
+      .map((app, index) => {
       if (
         platform === 'android' &&
         !app.platforms?.includes('android') &&
         app.webUrl
       ) {
-        const androidUrl = `https://play.google.com/store/search?q=${encodeURIComponent(app.name)}&c=apps`
+        const androidSearch = new URL(
+          'https://play.google.com/store/search'
+        )
+        androidSearch.search = new URLSearchParams({
+          q: app.name,
+          c: 'apps',
+          gl: rankingCountry,
+          hl: market?.language ?? 'en',
+        }).toString()
+        const androidUrl = androidSearch.href
         return {
           ...app,
           url: androidUrl,
           androidUrl,
           platforms: ['android'],
+          regions: [rankingCountry],
           rank: index + 1,
           priceType: app.priceType,
         }
@@ -972,8 +1199,8 @@ export default function RightPanelAppCatalog({
         rank: index + 1,
         priceType: app.priceType,
       }
-    })
-  }, [allApps, platform])
+      })
+  }, [allApps, platform, region, rankingCountry, selectedGenre])
   const knownApps = useMemo(
     () =>
       new Map(
@@ -1029,34 +1256,28 @@ export default function RightPanelAppCatalog({
   const searchText = query.trim()
   const queryKey = normalizeSearch(searchText)
   const terms = searchText.split(/\s+/).map(normalizeSearch).filter(Boolean)
-  const categories = useMemo(
-    () => [...new Set(catalog.map((app) => app.category))],
-    [catalog]
-  )
-  const exactCategory = categories.find((category) =>
-    [category, categoryLabel(category, 'en')].some(
-      (label) => normalizeSearch(label) === queryKey
-    )
-  )
+  const activeGenre = rankingGenres.find((genre) => genre.id === selectedGenre)
   const matches =
     view !== 'catalog' || catalogMode !== 'search'
       ? []
-      : exactCategory
-        ? searchIndex.filter(({ app }) => app.category === exactCategory)
-        : queryKey
-          ? searchIndex.filter(({ fields }) =>
+      : searchIndex.filter(
+          ({ app, fields }) =>
+            appMatchesGenre(app, selectedGenre) &&
+            (!terms.length ||
               terms.every((term) =>
                 fields.some((field) => field.includes(term))
-              )
-            )
-          : searchIndex
+              ))
+        )
+  const remoteTerm =
+    searchText ||
+    activeGenre?.query ||
+    (region !== 'global' || priceFilter !== 'all' ? 'popular apps' : '')
   const remoteKey =
     view === 'catalog' &&
     catalogMode === 'search' &&
-    queryKey &&
-    !exactCategory &&
-    searchText.length <= 100
-      ? `${language}:${searchText}`
+    remoteTerm &&
+    remoteTerm.length <= 100
+      ? `${language}:${region}:${rankingCountry}:${platform}:${selectedGenre}:${remoteTerm}`
       : ''
 
   useEffect(() => {
@@ -1070,7 +1291,13 @@ export default function RightPanelAppCatalog({
     const controller = new AbortController()
     const timeout = window.setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ term: searchText, language })
+        const params = new URLSearchParams({
+          term: remoteTerm,
+          language,
+          country: rankingCountry.toLowerCase(),
+          platform,
+        })
+        if (selectedGenre) params.set('genre', selectedGenre)
         const response = await fetch(`/api/app-catalog-search?${params}`, {
           signal: controller.signal,
         })
@@ -1092,25 +1319,33 @@ export default function RightPanelAppCatalog({
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [language, remoteKey, searchText])
+  }, [
+    language,
+    platform,
+    rankingCountry,
+    region,
+    remoteKey,
+    remoteTerm,
+    selectedGenre,
+  ])
 
   useEffect(() => {
-    if (
-      view !== 'catalog' ||
-      catalogMode !== 'rankings' ||
-      platform !== 'ios'
-    )
-      return
+    if (view !== 'catalog' || !needsMarketChart) return
 
     const controller = new AbortController()
-    const requestKey = rankingKey
+    const requestKey = marketChartKey
     const country = rankingCountry
+    const limit = catalogMode === 'rankings' ? rankingLimit : 100
     const types: Array<'free' | 'paid'> =
       priceFilter === 'all' ? ['free', 'paid'] : [priceFilter]
-
-    void Promise.all(
+    void Promise.allSettled(
       types.map(async (type) => {
-        const params = new URLSearchParams({ country, type })
+        const params = new URLSearchParams({
+          country: country.toLowerCase(),
+          type,
+          limit: String(limit),
+        })
+        if (selectedGenre) params.set('genre', selectedGenre)
         const response = await fetch(`/api/app-rankings?${params}`, {
           signal: controller.signal,
         })
@@ -1126,84 +1361,181 @@ export default function RightPanelAppCatalog({
           url: app.url,
           icon: app.icon,
           category: app.category,
+          genreId: app.genreId,
           platforms: app.platforms,
           regions: app.regions,
           iosUrl: app.iosUrl,
           rank: app.rank,
           priceType: app.priceType,
+          price: app.price,
         }))
       })
-    )
-      .then((lists) => {
-        if (controller.signal.aborted) return
-        let apps: SearchableApp[]
-        if (priceFilter !== 'all') {
-          apps = lists[0]
-        } else {
-          const combined: SearchableApp[] = []
-          for (let index = 0; index < 100; index++) {
-            for (const list of lists) {
-              const app = list[index]
-              if (!app || combined.length >= 100) continue
-              combined.push({ ...app, rank: combined.length + 1 })
-            }
-            if (combined.length >= 100) break
-          }
-          apps = combined
+    ).then((settled) => {
+      if (controller.signal.aborted) return
+      const lists = settled.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : []
+      )
+      if (lists.length === 0) {
+        setRankingResponse({
+          key: requestKey,
+          status: 'fallback',
+          apps: [],
+        })
+        return
+      }
+      const apps: SearchableApp[] = []
+      const seen = new Set<string>()
+      for (let index = 0; index < limit && apps.length < limit; index++) {
+        for (const list of lists) {
+          const app = list[index]
+          if (!app || apps.length >= limit) continue
+          const identity = appIdentity(app)
+          if (seen.has(identity)) continue
+          seen.add(identity)
+          apps.push({ ...app, rank: apps.length + 1 })
         }
-        setRankingResponse({ key: requestKey, status: 'ready', apps })
+      }
+      setRankingResponse({
+        key: requestKey,
+        status: lists.length < types.length ? 'partial' : 'ready',
+        apps,
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setRankingResponse({
-            key: requestKey,
-            status: 'fallback',
-            apps: [],
-          })
-        }
-      })
+    })
 
     return () => controller.abort()
   }, [
     catalogMode,
-    platform,
+    needsMarketChart,
     priceFilter,
     rankingCountry,
-    rankingKey,
+    rankingLimit,
+    marketChartKey,
+    selectedGenre,
     view,
   ])
 
   const localApps =
     view === 'catalog' && catalogMode === 'search'
-      ? matches.map(({ app }) => app).filter(matchesAvailability)
+      ? matches
+          .map(({ app }) => app)
+          .filter(matchesAvailability)
+          .filter((app) => priceFilter === 'all' || app.priceType === priceFilter)
       : []
   const localStoreIds = new Set(localApps.map((app) => storeId(app.url)))
   const remoteApps: SearchableApp[] =
     remoteKey && remote.key === remoteKey
       ? remote.apps
           .filter((app) => !localStoreIds.has(String(app.id)))
+          .filter(
+            (app) => priceFilter === 'all' || app.priceType === priceFilter
+          )
+          .filter((app) => appMatchesGenre(app, selectedGenre))
           .map((app) => ({
             name: app.name,
+            nameEn: app.nameEn,
+            description: app.description,
+            category: app.category,
+            genreId: app.genreId,
             icon: '📱',
             url: app.url,
-            ...(language === 'en' ? { nameEn: app.name } : {}),
+            platforms: app.platforms,
+            regions: app.regions,
+            iosUrl: app.iosUrl,
+            androidUrl: app.androidUrl,
+            webUrl: app.webUrl,
+            priceType: app.priceType,
+            price: app.price,
           }))
+          .filter(matchesAvailability)
       : []
-  const results = [
-    ...localApps.slice(0, 20),
-    ...remoteApps.filter(matchesAvailability),
-    ...localApps.slice(20),
-  ]
+  const sortedResults = [...remoteApps, ...localApps].sort(
+    (left, right) =>
+      marketPriority(left, region, rankingCountry) -
+      marketPriority(right, region, rankingCountry)
+  )
   const searching = Boolean(remoteKey) && remote.key !== remoteKey
+  const regionalSearchFallback =
+    region !== 'global' && !searching
+      ? marketSearchShortcuts(
+          rankingCountry,
+          platform,
+          searchText,
+          selectedGenre
+        ).filter(
+          (app) =>
+            matchesAvailability(app) &&
+            appMatchesGenre(app, selectedGenre) &&
+            (priceFilter === 'all' || app.priceType === priceFilter) &&
+            terms.every((term) =>
+              normalizeSearch(
+                `${app.name} ${app.nameEn ?? ''} ${app.description ?? ''} ${app.keywords ?? ''}`
+              ).includes(term)
+            )
+        )
+      : []
+  const results =
+    sortedResults.length > 0 ? sortedResults : regionalSearchFallback
   const canAddName =
     Boolean(queryKey) &&
-    !exactCategory &&
+    !selectedGenre &&
     !searching &&
     !matches.some(({ names }) => names.includes(queryKey)) &&
     !remoteApps.some((app) => normalizeSearch(app.name) === queryKey)
+  const localTrendApps =
+    trendSnapshot.featuredIds.flatMap((id) => {
+      const app = trendApps.get(id)
+      return app && matchesAvailability(app) ? [app] : []
+    })
+  const marketChartApps =
+    (rankingStatus === 'ready' || rankingStatus === 'partial')
+      ? iosRankings.map((app) => {
+          if (platform === 'android') {
+            const url = new URL('https://play.google.com/store/search')
+            url.search = new URLSearchParams({
+              q: app.name,
+              c: 'apps',
+              gl: rankingCountry,
+              hl:
+                catalogMarkets.find((market) => market.code === rankingCountry)
+                  ?.language ?? 'en',
+            }).toString()
+            return {
+              ...app,
+              url: url.href,
+              androidUrl: url.href,
+              platforms: ['android'] as AppPlatform[],
+              regions: [rankingCountry],
+            }
+          }
+          if (platform === 'pc') {
+            const url = new URL('https://www.google.com/search')
+            url.search = new URLSearchParams({
+              q: app.name,
+              gl: rankingCountry.toLowerCase(),
+              hl:
+                catalogMarkets.find((market) => market.code === rankingCountry)
+                  ?.language ?? 'en',
+            }).toString()
+            return {
+              ...app,
+              url: url.href,
+              webUrl: url.href,
+              platforms: ['pc'] as AppPlatform[],
+              regions: [rankingCountry],
+            }
+          }
+          return app
+        })
+      : []
+  const marketChartIdentities = new Set(marketChartApps.map(appIdentity))
   const rankingSource =
-    platform === 'ios' && rankingStatus === 'ready' && iosRankings.length > 0
-      ? iosRankings
+    marketChartApps.length > 0
+      ? [
+          ...marketChartApps,
+          ...fallbackRankings.filter(
+              (fallback) => !marketChartIdentities.has(appIdentity(fallback))
+          ),
+        ]
       : fallbackRankings
   const rankingHasPriceData = rankingSource.some((app) => app.priceType)
   const matchesSearchTerms = (app: SearchableApp) => {
@@ -1220,13 +1552,57 @@ export default function RightPanelAppCatalog({
     .filter(matchesAvailability)
     .filter(
       (app) =>
-        (!exactCategory || app.category === exactCategory) &&
+        appMatchesGenre(app, selectedGenre) &&
         matchesSearchTerms(app) &&
         (priceFilter === 'all' || app.priceType === priceFilter)
     )
-    .slice(0, 100)
-  const salesResults = saleApps
+    .slice(0, rankingLimit)
+    .map((app, index) => ({ ...app, rank: index + 1 }))
+  const rankingSearchFallback =
+    rankingResults.length === 0 &&
+    priceFilter === 'all' &&
+    (rankingStatus === 'fallback' || rankingStatus === 'partial')
+      ? marketSearchShortcuts(
+          rankingCountry,
+          platform,
+          searchText,
+          selectedGenre
+        ).filter(
+          (app) =>
+            matchesAvailability(app) &&
+            appMatchesGenre(app, selectedGenre) &&
+            matchesSearchTerms(app)
+        )
+      : []
+  const filteredTrendResults = (region === 'global'
+    ? localTrendApps
+    : marketChartApps.length > 0
+      ? marketChartApps
+      : localTrendApps
+  )
     .filter(matchesAvailability)
+    .filter((app) => appMatchesGenre(app, selectedGenre))
+    .filter(matchesSearchTerms)
+    .filter((app) => priceFilter === 'all' || app.priceType === priceFilter)
+    .slice(0, trendLimit)
+  const trendResults =
+    filteredTrendResults.length > 0
+      ? filteredTrendResults
+      : region !== 'global' && priceFilter === 'all'
+        ? marketSearchShortcuts(
+            rankingCountry,
+            platform,
+            searchText,
+            selectedGenre
+          ).filter(
+            (app) =>
+              matchesAvailability(app) &&
+              appMatchesGenre(app, selectedGenre) &&
+              matchesSearchTerms(app)
+          )
+        : filteredTrendResults
+  const salesResults = saleApps
+    .filter(matchesPlatform)
     .filter(matchesSearchTerms)
 
   function updateQuery(value: string) {
@@ -2117,7 +2493,7 @@ export default function RightPanelAppCatalog({
                 [
                   ['search', '🔎 カタログ検索', '🔎 Catalog'],
                   ['trends', '✨ 最新トレンド', '✨ Trending'],
-                  ['rankings', '🏆 ランキング TOP100', '🏆 Top 100'],
+                  ['rankings', '🏆 ランキング TOP500 / 1000', '🏆 Rankings'],
                   ['sales', '🏷️ セール情報', '🏷️ Sales'],
                 ] as const
               ).map(([mode, label, labelEn]) => (
@@ -2153,13 +2529,16 @@ export default function RightPanelAppCatalog({
                         : ''
                     }`}
                     aria-pressed={platform === option.value}
-                    onClick={() => setPlatform(option.value)}
+                    onClick={() => {
+                      setPlatform(option.value)
+                      setVisibleRankings(25)
+                    }}
                   >
                     {t(option.label, option.labelEn)}
                   </button>
                 ))}
               </div>
-              {catalogMode === 'rankings' && (
+              {catalogMode !== 'sales' && (
                 <div
                   role="group"
                   aria-label={t('価格タイプ', 'Price type')}
@@ -2181,9 +2560,38 @@ export default function RightPanelAppCatalog({
                           : ''
                       }`}
                       aria-pressed={priceFilter === value}
-                      onClick={() => setPriceFilter(value)}
+                      onClick={() => {
+                        setPriceFilter(value)
+                        setVisibleRankings(25)
+                      }}
                     >
                       {t(label, labelEn)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {catalogMode === 'rankings' && (
+                <div
+                  role="group"
+                  aria-label={t('ランキング件数', 'Ranking size')}
+                  className="flex flex-wrap gap-1"
+                >
+                  {([100, 500, 1000] as const).map((limit) => (
+                    <button
+                      key={limit}
+                      type="button"
+                      className={`${button} min-h-9 rounded-full px-3 py-1.5 text-xs ${
+                        rankingLimit === limit
+                          ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
+                          : ''
+                      }`}
+                      aria-pressed={rankingLimit === limit}
+                      onClick={() => {
+                        setRankingLimit(limit)
+                        setVisibleRankings(25)
+                      }}
+                    >
+                      TOP {limit}
                     </button>
                   ))}
                 </div>
@@ -2192,22 +2600,46 @@ export default function RightPanelAppCatalog({
                 aria-label={t('地域・起動方法', 'Region and availability')}
                 className={`${button} min-h-9 w-full px-3 py-1.5 text-xs sm:w-auto`}
                 value={region}
-                onChange={(event) => setRegion(event.target.value)}
+                onChange={(event) => {
+                  setRegion(event.target.value)
+                  setVisibleRankings(25)
+                }}
               >
-                <option value="">{t('全世界', 'Worldwide')}</option>
-                <option value="JP">{t('日本', 'Japan')}</option>
-                <option value="US">{t('アメリカ', 'United States')}</option>
-                <option value="other">
-                  {t('日米以外の海外', 'Outside Japan and the US')}
-                </option>
-                <option value="web">{t('Web版あり', 'Web version')}</option>
-                <option value="install">
-                  {t('インストール可', 'Installable')}
-                </option>
+                <optgroup label={t('広域', 'Regions')}>
+                  <option value="global">{t('全世界（Global）', 'Worldwide (Global)')}</option>
+                  <option value="other">{t('日米以外の海外', 'Outside Japan and the US')}</option>
+                  {catalogRegionGroups.map((group) => (
+                    <option key={group.value} value={group.value}>
+                      {group.label}
+                    </option>
+                  ))}
+                </optgroup>
+                {[
+                  '東アジア・東南アジア',
+                  '北米・オセアニア',
+                  'ヨーロッパ',
+                  '中南米・中東',
+                ].map((group) => (
+                  <optgroup key={group} label={group}>
+                    {catalogMarkets
+                      .filter((market) => market.group === group)
+                      .map((market) => (
+                        <option key={market.code} value={market.code}>
+                          {market.label} ({market.code} · {market.language})
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+                <optgroup label={t('表示条件', 'Display options')}>
+                  <option value="web">{t('Web版あり', 'Web version')}</option>
+                  <option value="install">
+                    {t('インストール可', 'Installable')}
+                  </option>
+                </optgroup>
               </select>
             </div>
 
-            {catalogMode !== 'trends' && (
+            {catalogMode !== 'sales' && (
               <label className="block text-xs font-semibold text-slate-200">
                 {t('アプリを検索', 'Search apps')}
                 <input
@@ -2242,18 +2674,15 @@ export default function RightPanelAppCatalog({
                 <CatalogList
                   {...catalogListProps}
                   name={`${t('最新トレンド', 'Latest trends')} Top ${trendLimit}`}
-                  apps={trendSnapshot.featuredIds
-                    .flatMap((id) => {
-                      const app = trendApps.get(id)
-                      return app && matchesAvailability(app) ? [app] : []
-                    })
-                    .slice(0, trendLimit)}
+                  apps={trendResults}
                   featured
                 />
               </>
             )}
 
-            {(catalogMode === 'search' || catalogMode === 'rankings') && (
+            {(catalogMode === 'search' ||
+              catalogMode === 'rankings' ||
+              catalogMode === 'trends') && (
               <div className="space-y-2">
                 <p id="right-panel-app-search-hint" className="text-xs text-slate-300">
                   {t(
@@ -2266,25 +2695,26 @@ export default function RightPanelAppCatalog({
                   aria-label={t('ジャンル', 'Genres')}
                   className="flex flex-wrap gap-1"
                 >
-                  {categories.map((category) => (
+                  {[
+                    { id: '', label: 'すべて', labelEn: 'All' },
+                    ...rankingGenres,
+                  ].map((category) => (
                     <button
-                      key={category}
+                      key={category.id || 'all'}
                       type="button"
-                      aria-pressed={category === exactCategory}
+                      aria-pressed={category.id === selectedGenre}
                       className={`${button} min-h-8 rounded-full px-2.5 py-1 text-[11px] ${
-                        category === exactCategory
+                        category.id === selectedGenre
                           ? 'border-[#d6bb82] bg-[#c7aa72] font-bold text-slate-950'
                           : ''
                       }`}
-                      onClick={() =>
-                        updateQuery(
-                          category === exactCategory
-                            ? ''
-                            : categoryLabel(category, language)
-                        )
-                      }
+                      onClick={() => {
+                        setSelectedGenre(category.id)
+                        setVisibleRankings(25)
+                        setMessage('')
+                      }}
                     >
-                      {categoryLabel(category, language)}
+                      {t(category.label, category.labelEn)}
                     </button>
                   ))}
                 </div>
@@ -2293,27 +2723,38 @@ export default function RightPanelAppCatalog({
 
             {catalogMode === 'rankings' && (
               <>
-                {platform === 'ios' && rankingStatus === 'loading' && (
+                {rankingStatus === 'loading' && (
                   <p role="status" className="text-xs text-slate-300">
-                    {t('Appleランキングを取得中…', 'Loading Apple charts…')}
+                    {t(
+                      `${rankingCountry} のランキングを取得中…`,
+                      `Loading ${rankingCountry} charts…`
+                    )}
                   </p>
                 )}
-                {platform === 'ios' && rankingStatus === 'fallback' && (
+                {rankingStatus === 'fallback' && (
                   <p role="status" className="text-xs text-amber-200">
                     {t(
-                      'Appleランキングに接続できません。ローカル候補を表示しています。',
-                      'Apple charts are unavailable. Showing local picks.'
+                      '選択地域のランキングに接続できません。地域条件に合う保存済み候補を表示しています。',
+                      'Regional charts are unavailable. Showing saved picks that match this region.'
                     )}
                   </p>
                 )}
-                {platform !== 'ios' && (
+                {rankingStatus === 'partial' && (
+                  <p role="status" className="text-xs text-amber-200">
+                    {t(
+                      '無料・有料チャートの一部を取得できませんでした。取得できた順位と保存済み候補を表示しています。',
+                      'Some free or paid charts were unavailable. Showing fetched ranks and saved picks.'
+                    )}
+                  </p>
+                )}
+                {platform === 'android' || platform === 'pc' ? (
                   <p role="status" className="text-xs text-slate-300">
                     {t(
-                      'Android / PC は保存済みカタログからの参考ランキングです。価格未登録の候補は「すべて」にのみ表示します。',
-                      'Android / PC charts use local catalog picks. Apps without price data appear only under All.'
+                      'ランキング候補は選択地域のApp Storeチャートを基準にしています。Android / PC は地域設定済みの検索先を開きます。',
+                      'Ranked picks are based on the selected region’s App Store chart; Android / PC opens localized search links.'
                     )}
                   </p>
-                )}
+                ) : null}
                 {priceFilter !== 'all' && !rankingHasPriceData && (
                   <p className="text-xs text-amber-200">
                     {t(
@@ -2324,13 +2765,43 @@ export default function RightPanelAppCatalog({
                 )}
                 <CatalogList
                   {...catalogListProps}
-                  name={t('🏆 ランキング TOP100', '🏆 Rankings TOP100')}
-                  apps={rankingResults}
-                  emptyMessage={t(
-                    '条件に一致するランキング候補がありません。',
-                    'No ranked apps match these filters.'
+                  name={t(
+                    `🏆 ランキング TOP${rankingLimit}`,
+                    `🏆 Rankings TOP${rankingLimit}`
                   )}
+                  apps={rankingResults.slice(0, visibleRankings)}
+                  emptyMessage={
+                    rankingSearchFallback.length
+                      ? undefined
+                      : t(
+                          '条件に一致するランキング候補がありません。',
+                          'No ranked apps match these filters.'
+                        )
+                  }
                 />
+                {rankingSearchFallback.length > 0 && (
+                  <CatalogList
+                    {...catalogListProps}
+                    name={t(
+                      '🌐 地域別ストア検索（ランキング未取得）',
+                      '🌐 Regional store search (charts unavailable)'
+                    )}
+                    apps={rankingSearchFallback}
+                  />
+                )}
+                {rankingResults.length > visibleRankings && (
+                  <button
+                    type="button"
+                    className={`${button} w-full`}
+                    onClick={() =>
+                      setVisibleRankings((count) =>
+                        Math.min(count + 25, rankingLimit)
+                      )
+                    }
+                  >
+                    {t('さらに25件表示', 'Show 25 more')}
+                  </button>
+                )}
               </>
             )}
 
@@ -2361,7 +2832,7 @@ export default function RightPanelAppCatalog({
               <>
                 {!queryKey &&
                   !platform &&
-                  !region &&
+                  region === 'global' &&
                   (
                   <CatalogList
                     {...catalogListProps}
@@ -2369,7 +2840,13 @@ export default function RightPanelAppCatalog({
                       '🔥 よく使う・注目アプリ TOP30',
                       '🔥 Top 30: Frequently used & trending'
                     )}
-                    apps={featuredApps.filter(matchesAvailability)}
+                    apps={featuredApps
+                      .filter(matchesAvailability)
+                      .filter(
+                        (app) =>
+                          priceFilter === 'all' ||
+                          app.priceType === priceFilter
+                      )}
                     featured
                   />
                   )}
